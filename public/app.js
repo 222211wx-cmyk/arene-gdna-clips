@@ -200,8 +200,10 @@
     if (loops < 3) { v.currentTime = startAt(); tryPlay(); return; }
     if (L.length > 1) jumpTo((idx + 1) % L.length, 1); else $('replay').hidden = false;
   }
+  var justUnlocked = 0;
   function onTap() {
     if (this !== v) return;
+    if (Date.now() - justUnlocked < 600) return;   // this touch only turned the sound on: do not also pause
     if (!$('replay').hidden) { $('replay').click(); return; }
     if (v.muted && !v.paused) { soundOn = true; v.muted = false; paintSound(); return; }   // first tap: sound on
     if (v.paused) { userPaused = false; tryPlay(); } else { userPaused = true; v.pause(); }
@@ -222,7 +224,7 @@
   function applyVol() { [v, buf, $('pc-v')].forEach(function (el) { try { el.volume = 1; } catch (e) { /* iOS: read-only */ } }); }
   function setSound(on) { soundOn = on; try { sessionStorage.setItem('sound', on ? '1' : '0'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); if (on) tryPlay(); }
   // open on load: only the user's tap on the button closes it; a blocked autoplay is un-muted by the first touch anywhere
-  function unlockSound(e) { if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { v.muted = false; buf.muted = false; applyVol(); } }
+  function unlockSound(e) { if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { justUnlocked = Date.now(); v.muted = false; buf.muted = false; applyVol(); } }
   document.addEventListener('pointerdown', unlockSound, true);
   $('r-snd').onclick = function () { if (soundOn && v.muted) { v.muted = false; applyVol(); toast('Son activé'); return; } setSound(!soundOn); toast(soundOn ? 'Son activé' : 'Son coupé'); };
   applyVol(); paintSound();
