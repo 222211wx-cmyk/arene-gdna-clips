@@ -375,8 +375,8 @@ social.post('/me/upload-url', needUser, needR2, wrap(async (req, res) => {
   const kind = slot === 'video' ? 'video' : ['avatar', 'cover', 'photo'].includes(slot) ? 'photo' : null;
   if (!kind) return res.status(400).json({ error: 'type invalide' });
   const ct = MEDIA_EXT[kind][ext] || MEDIA_EXT[kind][ext === 'jpg' ? 'jpeg' : ext];
-  if (!ct) return res.status(400).json({ error: kind === 'photo' ? 'Format non supporté (jpg, png, webp)' : 'Format non supporté (mp4, mov, webm)' });
-  if (!(size > 0) || size > MEDIA_MAX[kind]) return res.status(400).json({ error: `Fichier trop volumineux (max ${MEDIA_MAX[kind] / 1048576} Mo)` });
+  if (!ct) return res.status(400).json({ error: kind === 'photo' ? 'Ce format de photo de profil n’est pas lisible partout. Que faire : enregistrez-la en JPG ou PNG puis réessayez (هاد الصيغة ما كتخدمش، جرب JPG).' : 'Ce format de vidéo de profil n’est pas lisible partout. Que faire : exportez-la en MP4 puis réessayez, ou publiez-la comme clip normal (تقدر تنشرها كمقطع عادي بأي صيغة).' });
+  if (!(size > 0) || size > R2_MAX) return res.status(400).json({ error: 'Taille invalide (limite technique de R2 : 5 TB).' });
   const key = `profile/${req.user.id}/${slot}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, ContentType: ct, CacheControl: IMMUTABLE }), { expiresIn: 3600 });
   res.json({ key, url, contentType: ct, cacheControl: IMMUTABLE });
@@ -522,7 +522,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const { key, title = '', description = '', comment = '', musicId = null, enhancement = {}, poster = false, trim = null, filter = '', privacy = 'public', look = null, cuts = [], audio: audioReq = null } = req.body;
   if (!PRIVACY.includes(privacy)) return res.status(400).json({ error: 'visibilité invalide' });
   if (!keyOk(key)) return res.status(400).json({ error: 'bad request' });
-  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Donnez un vrai titre à votre clip : un nom de fichier comme IMG_1234 n’aide pas les gens à comprendre votre contenu.', field: 'title' });
+  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Titre refusé car il ressemble à un nom de fichier (IMG_1234). Que faire : écrivez un vrai titre qui dit ce que montre votre clip.\nالعنوان تمنع حيت كيشبه اسم ملف بحال IMG_1234. شنو تدير: كتب عنوان حقيقي كيشرح المحتوى.', field: 'title' });
   { const m = await checkTexts([title, description, comment, req.body.overlayText], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const music = musicId ? musicById(musicId) : null;
   if (musicId && !music) return res.status(400).json({ error: 'musique inconnue' });
@@ -551,7 +551,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
       privacy, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
-  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
+  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key) ? 'Cette image n’a pas pu être convertie. Réessayez avec une image JPG.\nهاد الصورة ما قدرناش نحولوها، عاود جرب بصيغة JPG.' : 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
   res.json({ id });
 }));
 

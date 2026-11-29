@@ -61,10 +61,20 @@ $('up-cam').onchange = $('up-selfie').onchange = (e) => { const f = e.target.fil
 const dropFile = (dt) => dt && (dt.files && dt.files[0] || [...(dt.items || [])].map((i) => i.kind === 'file' && i.getAsFile()).find(Boolean));
 ['dragover', 'drop'].forEach((t) => sheet.addEventListener(t, (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); if (t === 'drop') pickFile(dropFile(e.dataTransfer)); }));
 document.addEventListener('paste', (e) => { if (sheet.hidden || e.target.closest('input[type=text],textarea')) return; const f = dropFile(e.clipboardData); if (f) { e.preventDefault(); pickFile(f); } });
+async function heicToJpg(file) {
+  try {
+    const bm = await createImageBitmap(file); const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92)); if (!blob) return null;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified });
+  } catch { return null; }
+}
 async function pickFile(file) {
   if (!file) return;
   if (busy) { toast('Un envoi est déjà en cours, patientez un instant.'); return; }
   if (ARCH.includes(extOf(file))) return importArchive(file);
+  if (/\.(heic|heif)$/i.test(file.name) || /image\/hei[cf]/.test(file.type)) {   // HEIC: try the browser first (Safari decodes it); otherwise the server converts it
+    const jpg = await heicToJpg(file); if (jpg) file = jpg;
+  }
   resetStudio(file);
   const img = isImage(file);
   pv.onerror = () => { if (st.file === file) toast(img ? 'Aperçu indisponible pour ce format de photo : elle sera convertie à l’envoi.' : 'Aperçu indisponible dans ce navigateur : la vidéo sera convertie en MP4 à l’envoi, vous pouvez publier.'); };
@@ -396,7 +406,7 @@ $('st-pub').onclick = async () => {
   const file = st.file;
   if (!file || busy) return;
   const title = $('st-title').value.trim();
-  if (title.length < 2 || CAMERA.test(title)) { setProgress('❌ Donnez un vrai titre à votre clip (pas un nom de fichier)', 0); $('st-title').focus(); return; }
+  if (title.length < 2 || CAMERA.test(title)) { setProgress('❌ Titre refusé car il ressemble à un nom de fichier (IMG_1234). Écrivez un vrai titre qui dit ce que montre votre clip.', 0); $('st-title').focus(); return; }
   if (st.segs.length && st.segs.every((g) => g.del)) { setProgress('❌ Toutes les parties sont supprimées', 0); return; }
   busy = true; result.innerHTML = ''; $('st-pub').disabled = true; player.pause(); pv.pause();
   try {
