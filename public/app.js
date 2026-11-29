@@ -226,7 +226,7 @@
   function unlockSound(e) {
     if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { v.muted = false; buf.muted = false; applyVol(); paintSound(); if (e.target === v || e.target === buf) unlockedAt = Date.now(); }
   }
-  ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, unlockSound, true); });
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(function (t) { document.addEventListener(t, unlockSound, true); });   // any first gesture (tap, swipe end, key) turns the sound on without touching play/pause
   [v, buf].forEach(function (el) { el.addEventListener('volumechange', function () { if (el === v) paintSound(); }); });
   $('r-snd').onclick = function (e) { e.stopPropagation(); if (soundOn && v.muted) { v.muted = false; buf.muted = false; applyVol(); paintSound(); toast('Son activé'); return; } var wasPaused = v.paused; setSound(!soundOn); if (!wasPaused && v.paused && !userPaused) tryPlay(); toast(soundOn ? 'Son activé' : 'Son coupé'); };   // the sound button never changes play/pause
   applyVol(); paintSound();
