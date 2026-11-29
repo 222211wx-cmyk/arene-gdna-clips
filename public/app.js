@@ -224,8 +224,8 @@
   function applyVol() { [v, buf, $('pc-v')].forEach(function (el) { try { el.volume = 1; } catch (e) { /* iOS: read-only */ } }); }
   function setSound(on) { soundOn = on; try { sessionStorage.setItem('sound', on ? '1' : '0'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); if (on) tryPlay(); }
   // open on load: only the user's tap on the button closes it; a blocked autoplay is un-muted by the first touch anywhere
-  function unlockSound(e) { if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { justUnlocked = Date.now(); v.muted = false; buf.muted = false; applyVol(); } }
-  document.addEventListener('pointerdown', unlockSound, true);
+  function unlockSound(e) { if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { justUnlocked = Date.now(); v.muted = false; buf.muted = false; applyVol(); if (v.paused && !userPaused && canRun()) tryPlay(); } }
+  ['pointerup', 'touchend', 'click', 'keydown'].forEach(function (t) { document.addEventListener(t, unlockSound, true); });   // browsers only grant sound on a finished gesture (touchend/click), not on pointerdown
   $('r-snd').onclick = function () { if (soundOn && v.muted) { v.muted = false; applyVol(); toast('Son activé'); return; } setSound(!soundOn); toast(soundOn ? 'Son activé' : 'Son coupé'); };
   applyVol(); paintSound();
 
