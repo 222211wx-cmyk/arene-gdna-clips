@@ -16,42 +16,131 @@ const MEME_TRASH_PATTERNS = [
   /😂{3,}|💀{2,}|🤣{3,}/,
 ];
 
-const BLOCKED_KEYWORDS = [
-  'fuck', 'shit', 'bitch', 'nigger', 'faggot', 'cunt', 'whore', 'slut',
-  'terrorist', 'kill yourself', 'kys', 'rape', 'pedophile', 'nazi',
-  'sex tape', 'porn', 'onlyfans', 'nude', 'naked',
-  'كلب', 'عاهرة', 'شرموطة', 'منيوك', 'كس', 'زب', 'طيز', 'حقير', 'ابن الشرموطة',
-  'putain', 'salope', 'enculé', 'connard', 'merde', 'va te faire',
-];
+// ---- strict keyword guardian -------------------------------------------------------------------------------------
+// Three refusal categories (lexicon.js): insult, sexual, racist. Text is normalised (diacritics, tatweel, hamza forms,
+// zero-width chars, repeated letters, leetspeak, Arabizi digits) and checked as whole words in four views: plain,
+// symbol-stripped ("fu*ck"), spaced-out letters ("f u c k", "ك ل ب"), and leet-decoded ("f**k" -> "fuck").
+import { LEXICON } from './lexicon.js';
 
-// Arabic keywords match whole words only ("كس" blocks "كس" but not "كسب", "كسبت", "زبدة"). Arabic glues small
-// prefixes onto a word (ال، و، ف، ب، ل، ك), so "الكس" and "بكس" still count as "كس". Latin keywords keep substring matching.
+export const REFUSAL = {
+  insult: 'كلام مشين', sexual: 'محتوى إباحي', racist: 'محتوى عنصري',
+};
+export const refusalMessage = (cats) => `هاد المحتوى مرفوض: ${[...cats].map((c) => REFUSAL[c]).join(' / ')}`;
+
 const ARABIC = /[\u0600-\u06FF]/;
 const AR_PREFIXES = ['ال', 'و', 'ف', 'ب', 'ل', 'ك'];
-const arTokens = (text) => String(text).replace(/[\u064B-\u065F\u0670\u0640]/g, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-function arForms(tok) {   // the word itself plus the word with up to two glued prefixes removed
-  const out = new Set([tok]);
-  let frontier = [tok];
-  for (let i = 0; i < 2; i++) {
-    const next = [];
-    for (const t of frontier) for (const p of AR_PREFIXES) if (t.startsWith(p) && t.length > p.length) { out.add(t.slice(p.length)); next.push(t.slice(p.length)); }
-    frontier = next;
+const AR_SUFFIXES = ['ك', 'ي', 'ها', 'هم', 'نا', 'كم'];
+const ZERO_WIDTH = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u00AD]/g;
+const HOMOGLYPH = { 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'к': 'k', 'і': 'i', 'ѕ': 's', 'ј': 'j', 'һ': 'h', 'ԁ': 'd' };
+const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', 9: 'g' };
+
+// level 1: letters repeated 3+ times become 2 ("fuuuck" -> "fuuck", keeps natural doubles like boob);
+// level 2: every repeat becomes 1 ("fuuck" -> "fuck"), used only for keywords without natural doubles.
+const collapse = (s, level) => s.replace(level === 1 ? /(\p{L})\1{2,}/gu : /(\p{L})\1+/gu, level === 1 ? '$1$1' : '$1');
+function base(text) {
+  return String(text ?? '').normalize('NFKC').replace(ZERO_WIDTH, '')
+    .replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '')   // harakat, tatweel
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/[ئی]/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه').replace(/ک/g, 'ك')
+    .normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[аеорсухкіѕјһԁ]/g, (c) => HOMOGLYPH[c]);   // Cyrillic look-alikes typed to dodge the filter
+}
+export const normalize = (text, level = 1) => collapse(base(text), level);
+const squash = (s, level = 1) => normalize(s, level).replace(/\s+/g, ' ').trim();
+
+// Compile the lexicon once.
+const AR = []; const LAT = [];   // { cat, words (level 1), aggr (level 2, null when the word has natural doubles), mode }
+const entry = (cat, kw, mode) => {
+  const words = squash(kw, 1).split(' ').filter(Boolean), aggr = squash(kw, 2).split(' ').filter(Boolean);
+  return { cat, mode, words, aggr: words.join(' ') === aggr.join(' ') ? aggr : null, compact: words.join(''), compactAggr: aggr.join('') };
+};
+for (const [cat, lists] of Object.entries(LEXICON)) {
+  for (const kw of lists.ar) AR.push(entry(cat, kw, 'word'));
+  for (const raw of lists.lat) {
+    let mode = 'word', kw = raw;
+    if (kw.endsWith('*')) { mode = 'sub'; kw = kw.slice(0, -1); } else if (kw.startsWith('^')) { mode = 'prefix'; kw = kw.slice(1); }
+    LAT.push(entry(cat, kw, mode));
   }
+}
+const LAT_SUFFIX = /^(s|es|ed|ing|er|ers|y|z|in)?$/;
+
+const tokensOf = (t) => t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function mergeSingles(tokens) {   // runs of 3+ one-letter tokens ("f u c k") become one word
+  const out = []; let run = [];
+  const flush = () => { if (run.length >= 3) out.push(run.join('')); else out.push(...run); run = []; };
+  for (const t of tokens) { if ([...t].length === 1 && /\p{L}/u.test(t)) run.push(t); else { flush(); out.push(t); } }
+  flush(); return out;
+}
+const SYMS = /(?<=\p{L})[*_\-.'’`~|·•+#^,;:]+(?=\p{L})/gu;
+function views(text) {   // plain, symbol-stripped ("fu*ck"), leet-decoded ("sh1t"), both
+  const b = base(text);
+  const leetChars = b.replace(/(?<=\p{L})[@$!€](?=\p{L})/gu, (c) => ({ '@': 'a', $: 's', '!': 'i', '€': 'e' })[c]);
+  const leet = leetChars.replace(/[\p{L}\p{N}]+/gu, (tok) => (/\p{L}/u.test(tok) ? tok.replace(/[0-9]/g, (d) => LEET[d]) : tok));
+  const out = [];
+  for (const level of [1, 2]) for (const v of [b, b.replace(SYMS, ''), leet, leet.replace(SYMS, '')]) out.push({ tokens: mergeSingles(tokensOf(collapse(v, level))), aggr: level === 2 });
   return out;
 }
-function hasArabicWord(tokens, kw) {
-  const k = arTokens(kw);
-  for (let i = 0; i + k.length <= tokens.length; i++) {
-    if (!arForms(tokens[i]).has(k[0])) continue;
-    if (k.slice(1).every((w, j) => tokens[i + 1 + j] === w)) return true;
+
+function arForms(tok) {
+  const out = new Set([tok]); let front = [tok];
+  for (let i = 0; i < 2; i++) { const next = []; for (const t of front) for (const p of AR_PREFIXES) if (t.startsWith(p) && t.length > p.length + 1) { out.add(t.slice(p.length)); next.push(t.slice(p.length)); } front = next; }
+  for (const f of [...out]) for (const sf of AR_SUFFIXES) if (f.endsWith(sf) && f.length > sf.length + 2) out.add(f.slice(0, -sf.length));
+  return out;
+}
+const phraseAt = (tokens, i, words, eq) => words.every((w, j) => eq(tokens[i + j], w, j));
+
+function scanArabic(tokens, aggr, hits) {
+  for (let i = 0; i < tokens.length; i++) {
+    if (!ARABIC.test(tokens[i])) continue;
+    const forms = arForms(tokens[i]);
+    for (const e of AR) {
+      if (hits.has(e.cat)) continue;
+      const words = aggr ? e.aggr : e.words, compact = aggr ? e.compactAggr : e.compact;
+      if (!words) continue;
+      if (words.length === 1) { if (forms.has(words[0])) hits.add(e.cat); continue; }
+      if (forms.has(compact)) { hits.add(e.cat); continue; }   // glued phrase: ولدالقحبة
+      if (i + words.length <= tokens.length && phraseAt(tokens, i, words, (t, w, j) => (j === 0 ? arForms(t).has(w) : t === w || arForms(t).has(w)))) hits.add(e.cat);
+    }
   }
-  return false;
 }
-export function hasBlockedKeyword(text) {
-  const lower = String(text).toLowerCase();
-  const tokens = arTokens(text);
-  return BLOCKED_KEYWORDS.some((kw) => ARABIC.test(kw) ? hasArabicWord(tokens, kw) : lower.includes(kw));
+function scanLatin(tokens, aggr, hits) {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (!/[a-z0-9]/.test(t)) continue;
+    for (const e of LAT) {
+      if (hits.has(e.cat)) continue;
+      const words = aggr ? e.aggr : e.words, compact = aggr ? e.compactAggr : e.compact;
+      if (!words) continue;
+      if (words.length > 1) {
+        if (t === compact || (i + words.length <= tokens.length && phraseAt(tokens, i, words, (x, w) => x === w))) hits.add(e.cat);
+        continue;
+      }
+      const w = words[0];
+      if (e.mode === 'sub' ? t.includes(w) : e.mode === 'prefix' ? t.startsWith(w) : t.startsWith(w) && LAT_SUFFIX.test(t.slice(w.length))) hits.add(e.cat);
+    }
+  }
 }
+// Masked words: "f**k", "ك*ب", "sh#t" (symbols stand for one letter each); only keywords of 4+ letters (3+ Arabic).
+function scanMasked(text, hits) {
+  for (const raw of base(text).split(/\s+/)) {
+    const t = raw.replace(/^[^\p{L}\p{N}*#@$%]+|[^\p{L}\p{N}*#@$%]+$/gu, '');
+    if (!/[*#@$%]/.test(t) || !/\p{L}/u.test(t) || t.length < 3) continue;
+    const re = new RegExp('^' + [...t].map((c) => (/[*#@$%]/.test(c) ? '\\p{L}' : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$', 'u');
+    for (const e of [...AR, ...LAT]) {
+      if (hits.has(e.cat) || e.words.length !== 1 || e.words[0].length !== [...t].length) continue;
+      if (e.words[0].length < (ARABIC.test(e.words[0]) ? 3 : 4)) continue;
+      if (re.test(e.words[0])) hits.add(e.cat);
+    }
+  }
+}
+// Returns the Set of categories hit by `text` (empty = clean).
+export function classify(text) {
+  text = String(text ?? '').slice(0, 6000);
+  const hits = new Set();
+  for (const v of views(text)) { scanArabic(v.tokens, v.aggr, hits); scanLatin(v.tokens, v.aggr, hits); }
+  scanMasked(text, hits);
+  return hits;
+}
+export function hasBlockedKeyword(text) { return classify(text).size > 0; }
 
 export async function moderateText(text, options) {
   if (!text?.trim()) return { ok: false, reason: 'Empty content' };
@@ -72,8 +161,9 @@ export async function moderateText(text, options) {
     if (!r.ok) return { ok: true };
     const result = (await r.json()).results?.[0];
     if (result?.flagged) {
-      const cats = Object.entries(result.categories).filter(([, v]) => v).map(([k]) => k).join(', ');
-      return { ok: false, reason: `Blocked by content guardian: ${cats}` };
+      const flagged = Object.entries(result.categories).filter(([, v]) => v).map(([k]) => k);
+      const mapped = new Set(flagged.map((k) => (k.startsWith('hate') ? 'racist' : k.startsWith('harassment') ? 'insult' : k.startsWith('sexual') ? 'sexual' : null)).filter(Boolean));
+      return { ok: false, reason: mapped.size ? refusalMessage(mapped) : `Blocked by content guardian: ${flagged.join(', ')}` };
     }
     return { ok: true };
   } catch { return { ok: true }; }   // fail open, as in the parent
@@ -81,7 +171,7 @@ export async function moderateText(text, options) {
 
 export async function validateContent(text, options) {
   if (!text?.trim()) return { ok: false, reason: 'Content cannot be empty.' };
-  if (hasBlockedKeyword(text)) return { ok: false, reason: 'Prohibited content detected by the Empire Guardian.' };
+  { const cats = classify(text); if (cats.size) return { ok: false, reason: refusalMessage(cats), categories: [...cats] }; }
   return moderateText(text, options);
 }
 
@@ -91,10 +181,10 @@ export async function firstRefusal(texts, options) {
   return null;
 }
 // Parent wording for titles and usernames (routes/empire-media.ts, routes/auth.ts), followed by the exact reason.
-export async function refuseTitle(t) { if (!t?.trim()) return null; const v = await validateContent(t, { allowTrivial: true }); return v.ok ? null : `⚖️ العنوان مرفوض — الإمبراطورية ضد التفاهة، اختر عنواناً يليق بعملك\n${v.reason}`; }
+export async function refuseTitle(t) { if (!t?.trim()) return null; const v = await validateContent(t, { allowTrivial: true }); return v.ok ? null : v.categories ? v.reason : `⚖️ العنوان مرفوض — الإمبراطورية ضد التفاهة، اختر عنواناً يليق بعملك\n${v.reason}`; }
 export async function refuseUsername(t) {
   if (!t?.trim()) return null;
-  if (hasBlockedKeyword(t)) return 'اسم المستخدم يحتوي على كلمات ممنوعة — Nom d\'utilisateur interdit';
+  { const cats = classify(t); if (cats.size) return refusalMessage(cats); }
   const m = await moderateText(t, { allowTrivial: true });
   return m.ok ? null : 'اسم المستخدم رفضه فلتر المحتوى — اختر اسماً آخر | Nom rejeté par le filtre';
 }

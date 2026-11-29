@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { hasAudio, duration } from './audio.js';
+import { assertMediaClean } from './mediaGuard.js';
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const run = (cmd, args, ms = 15 * 60 * 1000) => new Promise((ok, ko) => {
@@ -50,13 +51,13 @@ export function lookFilter(l) {
 const dropExpr = (cuts) => `not(${cuts.map(([a, b]) => `between(t,${a},${b})`).join('+')})`;
 export const keysFor = (id) => ({ v720: `v/${id}-720.mp4`, v360: `v/${id}-360.mp4` });
 
-export function transcode({ s3, bucket, key, id, trim = null, filter = '', look = null, cuts = [], audio = null }) {
-  const job = chain.then(() => work({ s3, bucket, key, id, trim, filter, look, cuts, audio }));
+export function transcode({ s3, bucket, key, id, trim = null, filter = '', look = null, cuts = [], audio = null, posterKey = null, skipGuard = false }) {
+  const job = chain.then(() => work({ s3, bucket, key, id, trim, filter, look, cuts, audio, posterKey, skipGuard }));
   chain = job.catch(() => {});
   return job;
 }
 
-async function work({ s3, bucket, key, id, trim, filter, look, cuts, audio }) {
+async function work({ s3, bucket, key, id, trim, filter, look, cuts, audio, posterKey, skipGuard }) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'tc-'));
   try {
     const src = path.join(dir, 'src');
@@ -65,6 +66,10 @@ async function work({ s3, bucket, key, id, trim, filter, look, cuts, audio }) {
     const ms = Math.max(15 * 60 * 1000, Math.ceil((g.ContentLength || 0) / 2 ** 30) * 30 * 60 * 1000);   // 30 min per GB: no fixed ceiling for big files
     const o7 = path.join(dir, '720.mp4'), o3 = path.join(dir, '360.mp4');
     const isImg = /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key);   // a photo becomes a 5 s clip
+    // the whole clip is refused (never converted, never published) if its pictures, cover or speech break the rules
+    let poster = null;
+    if (posterKey) { try { const pg = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: posterKey })); poster = Buffer.from(await pg.Body.transformToByteArray()); } catch { /* no cover */ } }
+    if (!skipGuard) await assertMediaClean(src, { isImg, poster });
     if (isImg) { trim = null; cuts = []; }
     const cut = isImg ? ['-loop', '1', '-framerate', '30'] : trim ? ['-ss', String(trim.start), '-t', String(+(trim.end - trim.start).toFixed(2))] : [];
     const fxs = [lookFilter(look), FILTERS[filter]].filter(Boolean);
