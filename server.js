@@ -14,7 +14,7 @@ import { transcode, FILTERS } from './transcode.js';
 import * as aud from './audio.js';
 import { extractArchive, pieceSize, ARCHIVE_EXTS } from './extract.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { checkTexts, checkImage } from './moderate.js';
+import { firstRefusal, refuseTitle, refuseUsername } from './moderate.js';
 import * as db from './db.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
@@ -311,7 +311,7 @@ social.post('/clips/:id/comments', needViewer, wrap(async (req, res) => {
   const c = await clipOr404(req, res); if (!c) return;
   const body = String(req.body?.body || '').trim().slice(0, 500);
   if (!body) return res.status(400).json({ error: 'commentaire vide' });
-  { const m = await checkTexts([body]); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
+  { const m = await firstRefusal([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const own = await db.ownerPrefs(c.id), wc = own?.prefs?.who_comments || 'everyone';
   if (own && own.id !== req.viewer.id && (wc === 'nobody' || (wc === 'followers' && !(await db.isFollowerOf(req.viewer.id, own.id))))) return res.status(403).json({ error: wc === 'nobody' ? 'Les commentaires sont désactivés pour ce créateur' : 'Seuls les abonnés peuvent commenter' });
   res.json({ ...(await db.addComment(req.viewer.id, c.id, body)), name: req.viewer.display_name });
@@ -350,7 +350,7 @@ social.get('/users/:handle/followers', wrap(async (req, res) => {
 social.post('/messages', needViewer, wrap(async (req, res) => {
   const body = String(req.body?.body || '').trim().slice(0, 1000);
   if (!body) return res.status(400).json({ error: 'message vide' });
-  { const m = await checkTexts([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
+  { const m = await firstRefusal([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const to = await db.citizen(String(req.body?.to || ''), null);
   if (!to) return res.status(404).json({ error: 'destinataire introuvable' });
   if (req.viewer.id === to.id) return res.status(400).json({ error: 'destinataire invalide' });
@@ -421,7 +421,7 @@ social.patch('/clips/:id/download', needUser, wrap(async (req, res) => {
 social.patch('/clips/:id/edit', needUser, wrap(async (req, res) => {
   if (!clipId(req.params.id)) return res.status(400).json({ error: 'requête invalide' });
   const b = req.body || {}, f = {};
-  { const m = await checkTexts([b.title, b.description, b.overlayText], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
+  { const m = (await refuseTitle(b.title)) || (await firstRefusal([b.description, b.overlayText], { allowTrivial: true })); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   if ('title' in b) { if (typeof b.title !== 'string' || !b.title.trim() || b.title.length > 120) return res.status(400).json({ error: 'titre invalide' }); f.title = b.title.trim(); }
   if ('description' in b) { if (typeof b.description !== 'string' || b.description.length > 2000) return res.status(400).json({ error: 'description invalide' }); f.description = b.description.trim(); }
   for (const k of ['trimStart', 'trimEnd']) if (k in b) { if (b[k] !== null && !(Number.isFinite(b[k]) && b[k] >= 0)) return res.status(400).json({ error: 'coupe invalide' }); f[k] = b[k]; }
@@ -459,7 +459,7 @@ social.post('/me/follow-requests/:handle', needUser, wrap(async (req, res) => {
 social.put('/clips/:id/favorite', needUser, wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json(await db.setFavorite(req.user.id, c.id, flag(req))); }));
 social.patch('/me', needUser, wrap(async (req, res) => {
   const b = req.body || {}, s = {};
-  { const m = await checkTexts([b.display_name, b.username, b.bio, b.city], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
+  { const m = (await refuseUsername(typeof b.username === 'string' ? b.username.replace(/^@/, '') : '')) || (await firstRefusal([b.display_name, b.bio, b.city], { allowTrivial: true })); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   for (const k of ['notifications', 'private_profile', 'allow_messages']) if (typeof b[k] === 'boolean') s[k] = b[k];
   if (typeof b.display_name === 'string') { const n = b.display_name.trim().slice(0, 40); if (n.length < 2) return res.status(400).json({ error: 'Nom trop court', field: 'name' }); s.display_name = n; }
   if (typeof b.username === 'string') { const h = b.username.trim().replace(/^@/, '').toLowerCase(); if (!/^[a-z0-9_.]{3,24}$/.test(h)) return res.status(400).json({ error: 'Nom d’utilisateur : 3 à 24 caractères (lettres, chiffres, _ ou .)', field: 'username' }); if (h !== req.user.handle) s.handle = h; }
@@ -523,7 +523,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   if (!PRIVACY.includes(privacy)) return res.status(400).json({ error: 'visibilité invalide' });
   if (!keyOk(key)) return res.status(400).json({ error: 'bad request' });
   if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Titre refusé car il ressemble à un nom de fichier (IMG_1234). Que faire : écrivez un vrai titre qui dit ce que montre votre clip.\nالعنوان تمنع حيت كيشبه اسم ملف بحال IMG_1234. شنو تدير: كتب عنوان حقيقي كيشرح المحتوى.', field: 'title' });
-  { const m = await checkTexts([title, description, comment, req.body.overlayText], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
+  { const m = (await refuseTitle(title)) || (await firstRefusal([description, comment, req.body.overlayText], { allowTrivial: true })); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const music = musicId ? musicById(musicId) : null;
   if (musicId && !music) return res.status(400).json({ error: 'musique inconnue' });
   const fx = { eclairage: Number(enhancement.eclairage) || 0, couleur: Number(enhancement.couleur) || 0, cartoon: !!enhancement.cartoon };
@@ -541,9 +541,6 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const job = { id, userId: req.user.id, step: 'compress', pct: 0 };
   jobs.set(id, job); setTimeout(() => jobs.delete(id), 6 * 3600 * 1000).unref();
   (async () => {
-    if (pk) {   // the cover image is screened too (when the AI key is configured); a refusal reaches the user with its reason
-      try { const g = await s3.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: pk })); const buf = Buffer.from(await g.Body.transformToByteArray()); const m = await checkImage(`data:image/jpeg;base64,${buf.toString('base64')}`); if (m) { Object.assign(job, { step: 'error', error: m }); return; } } catch (e) { console.warn('[moderation] image check skipped:', e.message); }
-    }
     const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
