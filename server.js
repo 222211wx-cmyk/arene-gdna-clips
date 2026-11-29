@@ -541,14 +541,14 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const job = { id, userId: req.user.id, step: 'compress', pct: 0 };
   jobs.set(id, job); setTimeout(() => jobs.delete(id), 6 * 3600 * 1000).unref();
   (async () => {
-    const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
+    const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), posterKey: pk, onNotice: (n) => { job.notice = n; }, trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
       description: String(description).slice(0, 2200), comment: String(comment).slice(0, 2200),
       privacy, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
-  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key) ? 'Cette image n’a pas pu être convertie. Réessayez avec une image JPG.\nهاد الصورة ما قدرناش نحولوها، عاود جرب بصيغة JPG.' : 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
+  })().catch((e) => { console.error('[publish]', e.message); if (e.moderation) { for (const Key of [key, pk].filter(Boolean)) s3.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key })).catch(() => {}); return Object.assign(job, { step: 'error', error: e.message, code: 'moderation' }); } Object.assign(job, { step: 'error', error: /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key) ? 'Cette image n’a pas pu être convertie. Réessayez avec une image JPG.\nهاد الصورة ما قدرناش نحولوها، عاود جرب بصيغة JPG.' : 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
   res.json({ id });
 }));
 
@@ -617,7 +617,7 @@ async function backfillRenditions() {
   const { rows } = await db.pool.query('SELECT id, key FROM clips.clips WHERE v720_key IS NULL ORDER BY created_at DESC');
   for (const r of rows) {
     try {
-      const o = await transcode({ s3, bucket: R2_BUCKET, key: r.key, id: r.id });
+      const o = await transcode({ s3, bucket: R2_BUCKET, key: r.key, id: r.id, skipGuard: true });
       await db.pool.query('UPDATE clips.clips SET v720_key = $2, v360_key = $3 WHERE id = $1', [r.id, o.v720, o.v360]);
       console.log(`[transcode] backfilled ${r.id}`, o.sizes);
     } catch (e) { console.error(`[transcode] backfill ${r.id} failed:`, e.message); }

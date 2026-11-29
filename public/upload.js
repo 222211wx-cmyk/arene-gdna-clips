@@ -432,12 +432,13 @@ $('st-pub').onclick = async () => {
       look: lk, cuts: st.segs.filter((g) => g.del).map((g) => [+g.a.toFixed(2), +g.b.toFixed(2)]), audio: aud,
     });
     setProgress('✅ Publié', 100);
+    if (rec.notice) alert(rec.notice);   // "قطعنا ليك كلمة / لقطة فالدقيقة X باش الفيديو ديالك يدوز"
     result.innerHTML = `<div>Publié ✅ ${esc(rec.title)} (${mb(file.size)} MB)${mus ? ' | ♫ ' + esc(mus.name) : ''}</div>`;
     st.file = null; $('st-title').value = ''; $('st-desc').value = ''; $('st-comment').value = ''; $('st-tags').value = ''; $('st-2').hidden = true; $('st-1').hidden = false; $('up-title').textContent = 'Nouveau clip';
     showClip(rec);   // feed shows the new clip immediately
   } catch (err) {
     console.error(err);
-    setProgress('❌ ' + err.message + ' — appuyez sur Publier pour réessayer', 0);
+    setProgress(err.moderation ? '⛔ ' + err.message : '❌ ' + err.message + ' — appuyez sur Publier pour réessayer', 0);
   } finally { busy = false; $('st-pub').disabled = false; }
 };
 
@@ -565,8 +566,8 @@ async function publish(body) {
   for (;;) {
     await sleep(2000);
     const j = await retry(() => api('/publish/' + id));
-    if (j.step === 'error') throw new Error(j.error);
-    if (j.step === 'done') return j.clip;
+    if (j.step === 'error') { const e = new Error(j.error); e.moderation = j.code === 'moderation'; throw e; }
+    if (j.step === 'done') return Object.assign(j.clip, { notice: j.notice || '' });
   }
 }
 
