@@ -64,7 +64,9 @@ async function work({ s3, bucket, key, id, trim, filter, look, cuts, audio }) {
     await pipeline(g.Body, createWriteStream(src));
     const ms = Math.max(15 * 60 * 1000, Math.ceil((g.ContentLength || 0) / 2 ** 30) * 30 * 60 * 1000);   // 30 min per GB: no fixed ceiling for big files
     const o7 = path.join(dir, '720.mp4'), o3 = path.join(dir, '360.mp4');
-    const cut = trim ? ['-ss', String(trim.start), '-t', String(+(trim.end - trim.start).toFixed(2))] : [];
+    const isImg = /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key);   // a photo becomes a 5 s clip
+    if (isImg) { trim = null; cuts = []; }
+    const cut = isImg ? ['-loop', '1', '-framerate', '30'] : trim ? ['-ss', String(trim.start), '-t', String(+(trim.end - trim.start).toFixed(2))] : [];
     const fxs = [lookFilter(look), FILTERS[filter]].filter(Boolean);
     const cutting = cuts.length ? cuts.map(([a, b]) => [Math.max(0, a - (trim ? trim.start : 0)), Math.max(0, b - (trim ? trim.start : 0))]).filter(([a, b]) => b > a) : [];
     const vchain = [...(cutting.length ? [`select='${dropExpr(cutting)}'`, 'setpts=N/FRAME_RATE/TB'] : []), ...fxs].join(',');
@@ -86,10 +88,10 @@ async function work({ s3, bucket, key, id, trim, filter, look, cuts, audio }) {
     // looped music is endless: the output is cut at the real length (trim, minus removed parts) instead of relying on -shortest
     let outLen = null;
     if (hasMix) {
-      const full = trim ? trim.end - trim.start : await duration(src);
+      const full = isImg ? 5 : trim ? trim.end - trim.start : await duration(src);
       outLen = Math.max(0.5, +(full - cutting.reduce((n, [a, b]) => n + Math.min(b, full) - Math.min(a, full), 0)).toFixed(2));
     }
-    const lim = outLen ? ['-t', String(outLen)] : [];
+    const lim = outLen ? ['-t', String(outLen)] : isImg ? ['-t', '5'] : [];
     if (hasMix) parts.push(labels.length > 1 ? `${labels.join('')}amix=inputs=${labels.length}:normalize=0:duration=longest[am]` : `${labels[0]}anull[am]`, '[am]asplit=2[ao7][ao3]');
     const vf = `[0:v:0]${vchain ? vchain + ',' : ''}split=2[a][b];[a]${scale(720)}[v7];[b]${scale(360)}[v3]`;
     const amap = (l) => hasMix ? ['-map', l] : audio && audio.removeOriginal ? ['-an'] : ['-map', '0:a:0?'];

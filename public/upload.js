@@ -3,7 +3,10 @@
 
 const THREADS = 8;
 const EXTS = ['mp4', 'mov', 'webm'], ARCH = ['zip', '7z', 'rar', 'tar', 'gz', 'tgz', 'bz2', 'xz'];
-const extOf = (f) => { const e = (f.name.split('.').pop() || '').toLowerCase(); return EXTS.includes(e) || ARCH.includes(e) ? e : f.type === 'video/quicktime' ? 'mov' : f.type === 'video/webm' ? 'webm' : f.type === 'video/mp4' ? 'mp4' : null; };
+const MIME_EXT = { 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/mp4': 'mp4', 'video/x-matroska': 'mkv', 'video/3gpp': '3gp', 'video/x-msvideo': 'avi', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/webp': 'webp', 'image/gif': 'gif' };
+const isImage = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(f.name || '');
+// never null: any file is accepted at upload (the server converts it afterwards); the server falls back to mp4 for an unknown extension
+const extOf = (f) => { const e = (f.name.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, ''); return e && f.name.includes('.') ? e : MIME_EXT[f.type] || 'mp4'; };
 const CAMERA = /\b(?:VID|IMG|MOV|MVI|PXL|DSC|PIC|WA|Screen[ _-]?Recording)[-_ ]*\d/i;
 const guessTitle = (f) => { const t = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(); return CAMERA.test(t) || /^[\d\s.]+$/.test(t) ? '' : t; };
 const $ = (id) => document.getElementById(id);
@@ -52,13 +55,20 @@ $('st-tabs').onclick = (e) => {
 };
 
 /* ---------- file chosen -> studio ---------- */
-$('up-file').onchange = async (e) => {
-  const file = e.target.files[0]; e.target.value = '';
-  if (!file || busy) return;
-  if (!extOf(file)) { const m = '❌ Format non supporté: vidéo mp4, mov, webm ou archive zip, 7z, rar, tar, gz\n(' + (file.name || '?') + ' | type: ' + (file.type || 'inconnu') + ')'; setProgress(m, 0); alert(m); return; }  // step 1 hides the progress label: alert so the rejection is never silent
+$('up-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; pickFile(f); };
+$('up-cam').onchange = $('up-selfie').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; pickFile(f); };
+// drag and drop, and paste (Ctrl+V / long-press paste) anywhere while the importer is open
+const dropFile = (dt) => dt && (dt.files && dt.files[0] || [...(dt.items || [])].map((i) => i.kind === 'file' && i.getAsFile()).find(Boolean));
+['dragover', 'drop'].forEach((t) => sheet.addEventListener(t, (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); if (t === 'drop') pickFile(dropFile(e.dataTransfer)); }));
+document.addEventListener('paste', (e) => { if (sheet.hidden || e.target.closest('input[type=text],textarea')) return; const f = dropFile(e.clipboardData); if (f) { e.preventDefault(); pickFile(f); } });
+async function pickFile(file) {
+  if (!file) return;
+  if (busy) { toast('Un envoi est déjà en cours, patientez un instant.'); return; }
   if (ARCH.includes(extOf(file))) return importArchive(file);
   resetStudio(file);
-  pv.src = URL.createObjectURL(file);
+  const img = isImage(file);
+  pv.onerror = () => { if (st.file === file) toast(img ? 'Aperçu indisponible pour ce format de photo : elle sera convertie à l’envoi.' : 'Aperçu indisponible dans ce navigateur : la vidéo sera convertie en MP4 à l’envoi, vous pouvez publier.'); };
+  if (img) { pv.removeAttribute('src'); pv.poster = URL.createObjectURL(file); st.dur = 0; st.segs = []; } else { pv.removeAttribute('poster'); pv.src = URL.createObjectURL(file); }
   pv.onloadedmetadata = async () => {
     if (!isFinite(pv.duration)) await fixDuration();
     st.dur = pv.duration || 0; st.t0 = 0; st.t1 = st.dur; st.segs = [{ a: 0, b: st.dur, del: false }];
@@ -67,9 +77,9 @@ $('up-file').onchange = async (e) => {
   };
   $('st-1').hidden = true; $('st-2').hidden = false; $('up-title').textContent = 'Description';
   applyIntent();
-  st.ctx = await analyze(file).catch(() => ({}));
+  st.ctx = img ? {} : await analyze(file).catch(() => ({}));
   if (st.ai && !st.aiAsked) { st.aiAsked = true; ask(''); }
-};
+}
 // the ⚙️ SETTINGS menu can ask the studio to open on a given tab once a video is chosen: {tab, cat, rm, rec}
 function applyIntent() {
   const it = window.__studioIntent; window.__studioIntent = null; if (!it || Date.now() - (it.ts || 0) > 120000) return;

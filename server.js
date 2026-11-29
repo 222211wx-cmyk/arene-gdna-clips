@@ -52,8 +52,10 @@ const s3 = configured && new S3Client({
 });
 
 const R2_MAX = 5 * 1024 ** 4;                // R2's own hard object limit (5 TiB). No app-level cap below it.
-const TYPES = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
-const keyOk = (k) => typeof k === 'string' && /^clips\/[\w.-]+\.(mp4|mov|webm)$/.test(k);
+// Every common video / photo format is accepted at upload; ffmpeg converts it to MP4 afterwards (transcode.js). Nothing is refused for its technical type.
+const TYPES = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', hevc: 'video/mp4', h265: 'video/mp4', m4v: 'video/mp4', '3gp': 'video/3gpp', avi: 'video/x-msvideo', ts: 'video/mp2t', mts: 'video/mp2t', mpg: 'video/mpeg', mpeg: 'video/mpeg', wmv: 'video/x-ms-wmv', flv: 'video/x-flv', ogv: 'video/ogg',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp' };
+const keyOk = (k) => typeof k === 'string' && new RegExp(`^clips/[\\w.-]+\\.(${Object.keys(TYPES).join('|')})$`).test(k);
 // uploader keys: a video (clips/) or an archive waiting to be unpacked (uploads/)
 const upKeyOk = (k) => keyOk(k) || (typeof k === 'string' && new RegExp(`^uploads/[\\w.-]+\\.(${ARCHIVE_EXTS.join('|')})$`).test(k));
 const idOf = (k) => k.slice(6, k.lastIndexOf('.'));
@@ -126,9 +128,9 @@ api.use((req, res, next) => configured ? next()
 // Step 1: open the upload. Every file (any size) is a multipart upload of equal pieces; the browser sends the pieces straight to R2.
 api.post('/upload-url', wrap(async (req, res) => {
   const size = Number(req.body.size);
-  const ext = String(req.body.ext || 'mp4').toLowerCase();
+  let ext = String(req.body.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!TYPES[ext] && !ARCHIVE_EXTS.includes(ext)) ext = 'mp4';   // unknown extension: ffmpeg reads the real content, the name does not matter
   const isVideo = !!TYPES[ext];
-  if (!isVideo && !ARCHIVE_EXTS.includes(ext)) return res.status(400).json({ error: 'format non supporté (vidéo mp4/mov/webm ou archive zip/7z/rar/tar/gz)' });
   if (!Number.isSafeInteger(size) || size <= 0 || size > R2_MAX) return res.status(400).json({ error: 'taille invalide (limite technique de R2 : 5 TB)' });
   const h = await checkBucket();
   if (!h.ok) return res.status(503).json({ error: h.error });
@@ -515,7 +517,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const { key, title = '', description = '', comment = '', musicId = null, enhancement = {}, poster = false, trim = null, filter = '', privacy = 'public', look = null, cuts = [], audio: audioReq = null } = req.body;
   if (!PRIVACY.includes(privacy)) return res.status(400).json({ error: 'visibilité invalide' });
   if (!keyOk(key)) return res.status(400).json({ error: 'bad request' });
-  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Titre requis (pas un nom de fichier)' });
+  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Donnez un vrai titre à votre clip : un nom de fichier comme IMG_1234 n’aide pas les gens à comprendre votre contenu.', field: 'title' });
   const music = musicId ? musicById(musicId) : null;
   if (musicId && !music) return res.status(400).json({ error: 'musique inconnue' });
   const fx = { eclairage: Number(enhancement.eclairage) || 0, couleur: Number(enhancement.couleur) || 0, cartoon: !!enhancement.cartoon };
@@ -540,7 +542,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
       privacy, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
-  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: 'Compression de la vidéo impossible : ' + e.message.slice(0, 160) }); });
+  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
   res.json({ id });
 }));
 

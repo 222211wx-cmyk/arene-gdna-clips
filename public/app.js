@@ -203,7 +203,7 @@
   function onTap() {
     if (this !== v) return;
     if (!$('replay').hidden) { $('replay').click(); return; }
-    if (v.muted && !v.paused) { soundOn = true; v.muted = false; paintSound(); return; }   // first tap: sound on
+    if (Date.now() - unlockedAt < 500) return;   // this same tap just turned the sound on: it must not also pause
     if (v.paused) { userPaused = false; tryPlay(); } else { userPaused = true; v.pause(); }
   }
   [v, buf].forEach(function (el) { el.addEventListener('waiting', onWaiting); el.addEventListener('ended', onEnded); el.addEventListener('timeupdate', onTrim); el.addEventListener('playing', applyRate); el.addEventListener('click', onTap); });
@@ -216,15 +216,19 @@
   }, { threshold: [0, 0.5, 1] }) : null;
   if (io) io.observe(v);
   $('replay').onclick = function () { resetLoops(); userPaused = false; v.currentTime = 0; tryPlay(); };
-  function paintSound() { $('r-snd').querySelector('i,svg').outerHTML = '<i data-lucide="' + (soundOn ? 'volume-2' : 'volume-x') + '" class="h-5 w-5"></i>'; icons(); }
+  function paintSound() { var on = soundOn && !v.muted, b = $('r-snd'), ic = b.querySelector('i,svg'); if (b.dataset.on === String(on) && ic) return; b.dataset.on = String(on); b.setAttribute('aria-pressed', String(on)); ic.outerHTML = '<i data-lucide="' + (on ? 'volume-2' : 'volume-x') + '" class="h-5 w-5"></i>'; icons(); }
   // volume button: one tap = sound on (open), next tap = mute; the choice is kept until the user changes it
   var vol = 1;
   function applyVol() { [v, buf, $('pc-v')].forEach(function (el) { try { el.volume = 1; } catch (e) { /* iOS: read-only */ } }); }
-  function setSound(on) { soundOn = on; try { sessionStorage.setItem('sound', on ? '1' : '0'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); if (on) tryPlay(); }
+  function setSound(on) { soundOn = on; try { sessionStorage.setItem('sound', on ? '1' : '0'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); }
   // open on load: only the user's tap on the button closes it; a blocked autoplay is un-muted by the first touch anywhere
-  function unlockSound(e) { if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { v.muted = false; buf.muted = false; applyVol(); } }
-  document.addEventListener('pointerdown', unlockSound, true);
-  $('r-snd').onclick = function () { if (soundOn && v.muted) { v.muted = false; applyVol(); toast('Son activé'); return; } setSound(!soundOn); toast(soundOn ? 'Son activé' : 'Son coupé'); };
+  var unlockedAt = 0;
+  function unlockSound(e) {
+    if (soundOn && v.muted && !(e.target.closest && e.target.closest('#r-snd'))) { v.muted = false; buf.muted = false; applyVol(); paintSound(); if (e.target === v || e.target === buf) unlockedAt = Date.now(); }
+  }
+  ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, unlockSound, true); });
+  [v, buf].forEach(function (el) { el.addEventListener('volumechange', function () { if (el === v) paintSound(); }); });
+  $('r-snd').onclick = function (e) { e.stopPropagation(); if (soundOn && v.muted) { v.muted = false; buf.muted = false; applyVol(); paintSound(); toast('Son activé'); return; } var wasPaused = v.paused; setSound(!soundOn); if (!wasPaused && v.paused && !userPaused) tryPlay(); toast(soundOn ? 'Son activé' : 'Son coupé'); };   // the sound button never changes play/pause
   applyVol(); paintSound();
 
   function show(dir) {
