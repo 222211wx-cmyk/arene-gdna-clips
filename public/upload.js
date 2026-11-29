@@ -10,6 +10,7 @@ const extOf = (f) => { const e = (f.name.split('.').pop() || '').toLowerCase().r
 const CAMERA = /\b(?:VID|IMG|MOV|MVI|PXL|DSC|PIC|WA|Screen[ _-]?Recording)[-_ ]*\d/i;
 const guessTitle = (f) => { const t = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(); return CAMERA.test(t) || /^[\d\s.]+$/.test(t) ? '' : t; };
 const $ = (id) => document.getElementById(id);
+const toast = (m) => { const t = window.__arena && window.__arena.toast; if (t) t(m); else { const el = $('toast'); if (el) { el.textContent = m; el.hidden = false; setTimeout(() => { el.hidden = true; }, 2600); } } };
 const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
 const originals = new Map();   // clip key -> original File (this device, this session only)
 let busy = false;
