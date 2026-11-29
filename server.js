@@ -14,6 +14,7 @@ import { transcode, FILTERS } from './transcode.js';
 import * as aud from './audio.js';
 import { extractArchive, pieceSize, ARCHIVE_EXTS } from './extract.js';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { checkTexts, checkImage } from './moderate.js';
 import * as db from './db.js';
 import { dbConfigured, migrate, getDefaultUserId, feed as dbFeed, clipById, upsertClip, knownKeys } from './db.js';
 
@@ -52,8 +53,10 @@ const s3 = configured && new S3Client({
 });
 
 const R2_MAX = 5 * 1024 ** 4;                // R2's own hard object limit (5 TiB). No app-level cap below it.
-const TYPES = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
-const keyOk = (k) => typeof k === 'string' && /^clips\/[\w.-]+\.(mp4|mov|webm)$/.test(k);
+// Every common video / photo format is accepted at upload; ffmpeg converts it to MP4 afterwards (transcode.js). Nothing is refused for its technical type.
+const TYPES = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', hevc: 'video/mp4', h265: 'video/mp4', m4v: 'video/mp4', '3gp': 'video/3gpp', avi: 'video/x-msvideo', ts: 'video/mp2t', mts: 'video/mp2t', mpg: 'video/mpeg', mpeg: 'video/mpeg', wmv: 'video/x-ms-wmv', flv: 'video/x-flv', ogv: 'video/ogg',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp' };
+const keyOk = (k) => typeof k === 'string' && new RegExp(`^clips/[\\w.-]+\\.(${Object.keys(TYPES).join('|')})$`).test(k);
 // uploader keys: a video (clips/) or an archive waiting to be unpacked (uploads/)
 const upKeyOk = (k) => keyOk(k) || (typeof k === 'string' && new RegExp(`^uploads/[\\w.-]+\\.(${ARCHIVE_EXTS.join('|')})$`).test(k));
 const idOf = (k) => k.slice(6, k.lastIndexOf('.'));
@@ -126,9 +129,9 @@ api.use((req, res, next) => configured ? next()
 // Step 1: open the upload. Every file (any size) is a multipart upload of equal pieces; the browser sends the pieces straight to R2.
 api.post('/upload-url', wrap(async (req, res) => {
   const size = Number(req.body.size);
-  const ext = String(req.body.ext || 'mp4').toLowerCase();
+  let ext = String(req.body.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!TYPES[ext] && !ARCHIVE_EXTS.includes(ext)) ext = 'mp4';   // unknown extension: ffmpeg reads the real content, the name does not matter
   const isVideo = !!TYPES[ext];
-  if (!isVideo && !ARCHIVE_EXTS.includes(ext)) return res.status(400).json({ error: 'format non supporté (vidéo mp4/mov/webm ou archive zip/7z/rar/tar/gz)' });
   if (!Number.isSafeInteger(size) || size <= 0 || size > R2_MAX) return res.status(400).json({ error: 'taille invalide (limite technique de R2 : 5 TB)' });
   const h = await checkBucket();
   if (!h.ok) return res.status(503).json({ error: h.error });
@@ -308,6 +311,7 @@ social.post('/clips/:id/comments', needViewer, wrap(async (req, res) => {
   const c = await clipOr404(req, res); if (!c) return;
   const body = String(req.body?.body || '').trim().slice(0, 500);
   if (!body) return res.status(400).json({ error: 'commentaire vide' });
+  { const m = await checkTexts([body]); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const own = await db.ownerPrefs(c.id), wc = own?.prefs?.who_comments || 'everyone';
   if (own && own.id !== req.viewer.id && (wc === 'nobody' || (wc === 'followers' && !(await db.isFollowerOf(req.viewer.id, own.id))))) return res.status(403).json({ error: wc === 'nobody' ? 'Les commentaires sont désactivés pour ce créateur' : 'Seuls les abonnés peuvent commenter' });
   res.json({ ...(await db.addComment(req.viewer.id, c.id, body)), name: req.viewer.display_name });
@@ -346,6 +350,7 @@ social.get('/users/:handle/followers', wrap(async (req, res) => {
 social.post('/messages', needViewer, wrap(async (req, res) => {
   const body = String(req.body?.body || '').trim().slice(0, 1000);
   if (!body) return res.status(400).json({ error: 'message vide' });
+  { const m = await checkTexts([body], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const to = await db.citizen(String(req.body?.to || ''), null);
   if (!to) return res.status(404).json({ error: 'destinataire introuvable' });
   if (req.viewer.id === to.id) return res.status(400).json({ error: 'destinataire invalide' });
@@ -370,8 +375,8 @@ social.post('/me/upload-url', needUser, needR2, wrap(async (req, res) => {
   const kind = slot === 'video' ? 'video' : ['avatar', 'cover', 'photo'].includes(slot) ? 'photo' : null;
   if (!kind) return res.status(400).json({ error: 'type invalide' });
   const ct = MEDIA_EXT[kind][ext] || MEDIA_EXT[kind][ext === 'jpg' ? 'jpeg' : ext];
-  if (!ct) return res.status(400).json({ error: kind === 'photo' ? 'Format non supporté (jpg, png, webp)' : 'Format non supporté (mp4, mov, webm)' });
-  if (!(size > 0) || size > MEDIA_MAX[kind]) return res.status(400).json({ error: `Fichier trop volumineux (max ${MEDIA_MAX[kind] / 1048576} Mo)` });
+  if (!ct) return res.status(400).json({ error: kind === 'photo' ? 'Ce format de photo de profil n’est pas lisible partout. Que faire : enregistrez-la en JPG ou PNG puis réessayez (هاد الصيغة ما كتخدمش، جرب JPG).' : 'Ce format de vidéo de profil n’est pas lisible partout. Que faire : exportez-la en MP4 puis réessayez, ou publiez-la comme clip normal (تقدر تنشرها كمقطع عادي بأي صيغة).' });
+  if (!(size > 0) || size > R2_MAX) return res.status(400).json({ error: 'Taille invalide (limite technique de R2 : 5 TB).' });
   const key = `profile/${req.user.id}/${slot}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, ContentType: ct, CacheControl: IMMUTABLE }), { expiresIn: 3600 });
   res.json({ key, url, contentType: ct, cacheControl: IMMUTABLE });
@@ -416,6 +421,7 @@ social.patch('/clips/:id/download', needUser, wrap(async (req, res) => {
 social.patch('/clips/:id/edit', needUser, wrap(async (req, res) => {
   if (!clipId(req.params.id)) return res.status(400).json({ error: 'requête invalide' });
   const b = req.body || {}, f = {};
+  { const m = await checkTexts([b.title, b.description, b.overlayText], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   if ('title' in b) { if (typeof b.title !== 'string' || !b.title.trim() || b.title.length > 120) return res.status(400).json({ error: 'titre invalide' }); f.title = b.title.trim(); }
   if ('description' in b) { if (typeof b.description !== 'string' || b.description.length > 2000) return res.status(400).json({ error: 'description invalide' }); f.description = b.description.trim(); }
   for (const k of ['trimStart', 'trimEnd']) if (k in b) { if (b[k] !== null && !(Number.isFinite(b[k]) && b[k] >= 0)) return res.status(400).json({ error: 'coupe invalide' }); f[k] = b[k]; }
@@ -453,6 +459,7 @@ social.post('/me/follow-requests/:handle', needUser, wrap(async (req, res) => {
 social.put('/clips/:id/favorite', needUser, wrap(async (req, res) => { const c = await clipOr404(req, res); if (!c) return; res.json(await db.setFavorite(req.user.id, c.id, flag(req))); }));
 social.patch('/me', needUser, wrap(async (req, res) => {
   const b = req.body || {}, s = {};
+  { const m = await checkTexts([b.display_name, b.username, b.bio, b.city], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   for (const k of ['notifications', 'private_profile', 'allow_messages']) if (typeof b[k] === 'boolean') s[k] = b[k];
   if (typeof b.display_name === 'string') { const n = b.display_name.trim().slice(0, 40); if (n.length < 2) return res.status(400).json({ error: 'Nom trop court', field: 'name' }); s.display_name = n; }
   if (typeof b.username === 'string') { const h = b.username.trim().replace(/^@/, '').toLowerCase(); if (!/^[a-z0-9_.]{3,24}$/.test(h)) return res.status(400).json({ error: 'Nom d’utilisateur : 3 à 24 caractères (lettres, chiffres, _ ou .)', field: 'username' }); if (h !== req.user.handle) s.handle = h; }
@@ -515,7 +522,8 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const { key, title = '', description = '', comment = '', musicId = null, enhancement = {}, poster = false, trim = null, filter = '', privacy = 'public', look = null, cuts = [], audio: audioReq = null } = req.body;
   if (!PRIVACY.includes(privacy)) return res.status(400).json({ error: 'visibilité invalide' });
   if (!keyOk(key)) return res.status(400).json({ error: 'bad request' });
-  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Titre requis (pas un nom de fichier)' });
+  if (String(title).trim().length < 2 || /\b(?:VID|IMG|MOV|MVI|PXL|DSC|WA)[-_ ]*\d/i.test(title)) return res.status(400).json({ error: 'Titre refusé car il ressemble à un nom de fichier (IMG_1234). Que faire : écrivez un vrai titre qui dit ce que montre votre clip.\nالعنوان تمنع حيت كيشبه اسم ملف بحال IMG_1234. شنو تدير: كتب عنوان حقيقي كيشرح المحتوى.', field: 'title' });
+  { const m = await checkTexts([title, description, comment, req.body.overlayText], { allowTrivial: true }); if (m) return res.status(422).json({ error: m, code: 'moderation' }); }
   const music = musicId ? musicById(musicId) : null;
   if (musicId && !music) return res.status(400).json({ error: 'musique inconnue' });
   const fx = { eclairage: Number(enhancement.eclairage) || 0, couleur: Number(enhancement.couleur) || 0, cartoon: !!enhancement.cartoon };
@@ -533,6 +541,9 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const job = { id, userId: req.user.id, step: 'compress', pct: 0 };
   jobs.set(id, job); setTimeout(() => jobs.delete(id), 6 * 3600 * 1000).unref();
   (async () => {
+    if (pk) {   // the cover image is screened too (when the AI key is configured); a refusal reaches the user with its reason
+      try { const g = await s3.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: pk })); const buf = Buffer.from(await g.Body.transformToByteArray()); const m = await checkImage(`data:image/jpeg;base64,${buf.toString('base64')}`); if (m) { Object.assign(job, { step: 'error', error: m }); return; } } catch (e) { console.warn('[moderation] image check skipped:', e.message); }
+    }
     const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
@@ -540,7 +551,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
       privacy, musicId, musicName: music?.name || null, musicArtist: music?.artist || null, enhancement: fx,
     });
     Object.assign(job, { step: 'done', pct: 100, clip: (await presentAll(req, [row]))[0] });
-  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: 'Compression de la vidéo impossible : ' + e.message.slice(0, 160) }); });
+  })().catch((e) => { console.error('[publish]', e.message); Object.assign(job, { step: 'error', error: /\.(jpe?g|png|heic|heif|webp|gif|avif|bmp)$/i.test(key) ? 'Cette image n’a pas pu être convertie. Réessayez avec une image JPG.\nهاد الصورة ما قدرناش نحولوها، عاود جرب بصيغة JPG.' : 'Ce fichier n’a pas pu être converti (fichier endommagé ou format que le serveur ne sait pas lire). Essayez de l’exporter en MP4 puis réessayez. Détail : ' + e.message.slice(0, 160) }); });
   res.json({ id });
 }));
 
