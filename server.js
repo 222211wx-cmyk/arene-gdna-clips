@@ -541,7 +541,7 @@ api.post('/publish', needDb, needUser, wrap(async (req, res) => {
   const job = { id, userId: req.user.id, step: 'compress', pct: 0 };
   jobs.set(id, job); setTimeout(() => jobs.delete(id), 6 * 3600 * 1000).unref();
   (async () => {
-    const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), posterKey: pk, trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
+    const rend = await transcode({ s3, bucket: R2_BUCKET, key, id: idOf(key), posterKey: pk, onNotice: (n) => { job.notice = n; }, trim: tr, filter, look: lk, cuts: cutList, audio: au && { ...au, tracks } });
     const row = await upsertClip({
       id: idOf(key), userId: req.user.id, key, posterKey: pk, v720Key: rend.v720, v360Key: rend.v360, title: String(title).trim().slice(0, 120),
       description: String(description).slice(0, 2200), comment: String(comment).slice(0, 2200),
