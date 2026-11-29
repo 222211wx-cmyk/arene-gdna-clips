@@ -9,7 +9,7 @@
   var me = null, unread = 0;
   var feedClips = [], seen = {}, feedNext = null, feedI = 0, busy = false;
   var L = feedClips, idx = 0, shownId = null, viewer = false, vlist = null;
-  var soundOn = (function () { try { return sessionStorage.getItem('sound') !== '0'; } catch (e) { return true; } })(), loops = 0, userPaused = false, maxI = 0;
+  var soundOn = (function () { try { return localStorage.getItem('isMuted') !== 'true'; } catch (e) { return true; } })(), loops = 0, userPaused = false, maxI = 0;
 
   /* ================= stay signed in: the session token is also kept on this device and sent with every /api call ================= */
   var TOK = 'sid';
@@ -181,7 +181,7 @@
   function canRun() { return feedVisible() && !userPaused && $('replay').hidden; }
   document.addEventListener('visibilitychange', function () { if (document.hidden) v.pause(); else if (canRun()) tryPlay(); });
   function resetLoops() { loops = 0; $('replay').hidden = true; }
-  function tryPlay() { var p = v.play(); if (p && p.catch) p.catch(function () { if (!v.muted) { v.muted = true; v.play().catch(function () { /* user taps to start */ }); } }); }   // browser blocked sound-on autoplay: play silently, icon stays open, first touch unmutes
+  function tryPlay() { var p = v.play(); if (p && p.catch) p.catch(function () { if (!v.muted) { v.muted = true; v.play().catch(function () { /* user taps to start */ }); } }); }   // global isMuted is untouched by this silent fallback   // browser blocked sound-on autoplay: play silently, icon stays open, first touch unmutes
   // loopCount: every `ended` is one finished play; after the 3rd one the chain moves to the next clip
   var lastHist = null;
   var FILTERS = { '': ['Aucun', ''], bw: ['Noir et blanc', 'grayscale(1)'], sepia: ['Sépia', 'sepia(.8)'], warm: ['Chaud', 'saturate(1.4) hue-rotate(-10deg)'], cool: ['Froid', 'hue-rotate(20deg) saturate(1.1)'], contrast: ['Contraste', 'contrast(1.3)'], soft: ['Doux', 'blur(1px) brightness(1.05)'] };
@@ -206,7 +206,7 @@
     if (Date.now() - unlockedAt < 500) return;   // this same tap just turned the sound on: it must not also pause
     if (v.paused) { userPaused = false; tryPlay(); } else { userPaused = true; v.pause(); }
   }
-  [v, buf].forEach(function (el) { el.addEventListener('waiting', onWaiting); el.addEventListener('ended', onEnded); el.addEventListener('timeupdate', onTrim); el.addEventListener('playing', applyRate); el.addEventListener('click', onTap); });
+  [v, buf].forEach(function (el) { el.addEventListener('waiting', onWaiting); el.addEventListener('ended', onEnded); el.addEventListener('timeupdate', onTrim); el.addEventListener('playing', applyRate); el.addEventListener('playing', function () { if (el === v && soundOn && v.muted && navigator.userActivation && navigator.userActivation.hasBeenActive) { v.muted = false; } }); el.addEventListener('click', onTap); });
   // IntersectionObserver: the clip plays only while at least half of it is on screen
   var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
     es.forEach(function (en) {
@@ -216,11 +216,11 @@
   }, { threshold: [0, 0.5, 1] }) : null;
   if (io) io.observe(v);
   $('replay').onclick = function () { resetLoops(); userPaused = false; v.currentTime = 0; tryPlay(); };
-  function paintSound() { var on = soundOn && !v.muted, b = $('r-snd'), ic = b.querySelector('i,svg'); if (b.dataset.on === String(on) && ic) return; b.dataset.on = String(on); b.setAttribute('aria-pressed', String(on)); ic.outerHTML = '<i data-lucide="' + (on ? 'volume-2' : 'volume-x') + '" class="h-5 w-5"></i>'; icons(); }
+  function paintSound() { var on = soundOn, b = $('r-snd'), ic = b.querySelector('i,svg'); if (b.dataset.on === String(on) && ic) return; b.dataset.on = String(on); b.setAttribute('aria-pressed', String(on)); ic.outerHTML = '<i data-lucide="' + (on ? 'volume-2' : 'volume-x') + '" class="h-5 w-5"></i>'; icons(); }
   // volume button: one tap = sound on (open), next tap = mute; the choice is kept until the user changes it
   var vol = 1;
   function applyVol() { [v, buf, $('pc-v')].forEach(function (el) { try { el.volume = 1; } catch (e) { /* iOS: read-only */ } }); }
-  function setSound(on) { soundOn = on; try { sessionStorage.setItem('sound', on ? '1' : '0'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); }
+  function setSound(on) { soundOn = on; try { localStorage.setItem('isMuted', on ? 'false' : 'true'); } catch (e) { /* ignore */ } v.muted = !on; buf.muted = !on; applyVol(); paintSound(); }
   // open on load: only the user's tap on the button closes it; a blocked autoplay is un-muted by the first touch anywhere
   var unlockedAt = 0;
   function unlockSound(e) {
@@ -228,7 +228,7 @@
   }
   ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(function (t) { document.addEventListener(t, unlockSound, true); });   // any first gesture (tap, swipe end, key) turns the sound on without touching play/pause
   [v, buf].forEach(function (el) { el.addEventListener('volumechange', function () { if (el === v) paintSound(); }); });
-  $('r-snd').onclick = function (e) { e.stopPropagation(); if (soundOn && v.muted) { v.muted = false; buf.muted = false; applyVol(); paintSound(); toast('Son activé'); return; } var wasPaused = v.paused; setSound(!soundOn); if (!wasPaused && v.paused && !userPaused) tryPlay(); toast(soundOn ? 'Son activé' : 'Son coupé'); };   // the sound button never changes play/pause
+  $('r-snd').onclick = function (e) { e.stopPropagation(); var wasPaused = v.paused; setSound(!soundOn); if (!wasPaused && v.paused && !userPaused) tryPlay(); toast(soundOn ? 'Son activé' : 'Son coupé'); };   // the sound button never changes play/pause
   applyVol(); paintSound();
 
   function show(dir) {
