@@ -1,42 +1,76 @@
-// Content guardian, ported from GDNA-Arena (api-server/src/lib/moderate.ts): runs AFTER upload, on the text and the cover image.
-// Nothing is refused for its technical type or size; only content that is vulgar, hateful, sexual or empty-of-meaning, always with a reason that teaches.
-const BLOCKED_LATIN = ['fuck', 'shit', 'bitch', 'nigger', 'nigga', 'faggot', 'cunt', 'whore', 'slut', 'terrorist', 'kill yourself', 'kys', 'rape', 'pedophile', 'nazi', 'sex tape', 'porn', 'onlyfans', 'nude', 'naked', 'putain', 'salope', 'enculé', 'connard', 'va te faire', 'nique ta', 'ntm', 'fdp'];
-// short Arabic words are matched as whole words only ("كس" must not hit "كسب")
-const VIOLENCE = ['behead', 'gore', 'massacre', 'bomb threat', 'je vais te tuer', 'je vais le tuer', 'kill them all', 'سأقتلك', 'سأذبحك', 'ذبح', 'مجزرة'];
-const BLOCKED_AR = ['كلب', 'عاهرة', 'شرموطة', 'منيوك', 'كس', 'زب', 'طيز', 'حقير', 'قحبة', 'زامل', 'ابن الشرموطة', 'ابن الكلب', 'نيك', 'سكس'];
-const TRIVIAL = [/^(lol|lmao|haha|hehe|ok|yes|no|wow|omg|nice|good|cool|test|hi|hello|hey|yo|k|kk|aaa+)\.?[!?]*$/i, /^(.)\1{4,}$/, /^[^\p{L}\p{N}]+$/u];
-const MEME = /\b(meme|bruh|sigma|amogus|among us|skill issue|rent free|touch grass)\b|😂{3,}|💀{2,}|🤣{3,}/i;
-const norm = (t) => String(t).toLowerCase().normalize('NFC').replace(/[\u064B-\u0652\u0640]/g, '');
-const words = (t) => norm(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const REASON = {
-  blocked: 'Ce contenu est refusé car il contient un langage vulgaire, haineux ou contraire à la pudeur. Arena est dédiée à l’éducation, au sport, à la science, à l’art, au business et au débat respectueux. Que faire : retirez les mots choquants dans le titre, la description ou le commentaire, puis réessayez.\nهاد المحتوى تمنع حيت فيه ألفاظ نابية أو مسيئة أو مخلة بالحياء. شنو تدير: حيّد الكلمات المسيئة من العنوان أو الوصف وعاود.',
-  violence: 'Ce contenu est refusé car il contient de la violence ou des menaces. Que faire : décrivez votre clip sans appel à la violence, ou publiez un autre contenu.\nهاد المحتوى تمنع حيت فيه عنف أو تهديد. شنو تدير: عاود صياغة الوصف بلا عنف أو انشر محتوى آخر.',
-  trivial: 'Ce contenu est refusé car il est trop vide (« lol », « test », symboles seuls…). Que faire : écrivez une phrase qui dit ce que montre votre clip.\nهاد المحتوى تمنع حيت تافه وخاوي. شنو تدير: كتب جملة كتشرح شنو كيقدم المقطع.',
-  meme: 'Ce contenu est refusé car c’est du meme/spam, hors de la ligne d’Arena. Que faire : proposez quelque chose d’utile ou d’inspirant.\nهاد المحتوى تمنع حيت تافه (ميم/سبام) وماشي ديال Arena. شنو تدير: قدّم شي حاجة مفيدة أو ملهمة.',
-  ai: 'Ce contenu est refusé car le filtre de sécurité l’a jugé inapproprié (violence, contenu sexuel, haine ou harcèlement). Que faire : choisissez une autre image ou un autre texte, respectueux.\nهاد المحتوى تمنع حيت اعتبره نظام الأمان غير لائق. شنو تدير: بدّل الصورة أو النص بشي حاجة محترمة.',
-};
-function local(text, { allowTrivial = false } = {}) {
-  const t = String(text || '').trim(); if (!t) return null;
-  const n = norm(t), w = new Set(words(t));
-  if (BLOCKED_LATIN.some((k) => (k.includes(' ') || k.length > 4 ? n.includes(k) : w.has(k))) || BLOCKED_AR.some((k) => (k.includes(' ') ? n.includes(k) : w.has(k)))) return REASON.blocked;
-  if (VIOLENCE.some((k) => n.includes(k))) return REASON.violence;
-  if (!allowTrivial && TRIVIAL.some((p) => p.test(t))) return REASON.trivial;
-  if (MEME.test(t)) return REASON.meme;
+// Direct JS port of GDNA-Arena/artifacts/api-server/src/lib/moderate.ts (same rules, same keyword list, same messages, same order of checks).
+// Runs AFTER upload, never before. Source of truth stays the parent project: change it there first.
+const MIN_MEANINGFUL_LENGTH = 15;
+
+const TRIVIAL_PATTERNS = [
+  /^(lol|lmao|haha|hehe|ok|yes|no|wow|omg|nice|good|great|cool|test|hi|hello|hey|sup|yo|yep|nope|true|false|sure|okay|k|kk|lol+|lmao+)\.?[!?]*$/i,
+  /^(.)\1{4,}$/,
+  /^[^\p{L}\p{N}]+$/u,
+  /^(first|first!|1st|gg|ez|wp|rekt|noob|based|cringe|mid|ratio|L|W)\.?!?$/i,
+  /^.{1,4}$/,
+];
+
+const MEME_TRASH_PATTERNS = [
+  /\b(meme|dank meme|bruh|sigma|alpha male|chad|soy|cope|seethe|rent free|touch grass|skill issue|sus|amogus|among us|based and|redpilled)\b/i,
+  /\b(sheesh|no cap|fr fr|bussin|slay queen|ate that|understood the assignment|hits different|lowkey highkey|period\.?\s*bestie|it's giving)\b/i,
+  /😂{3,}|💀{2,}|🤣{3,}/,
+];
+
+const BLOCKED_KEYWORDS = [
+  'fuck', 'shit', 'bitch', 'nigger', 'faggot', 'cunt', 'whore', 'slut',
+  'terrorist', 'kill yourself', 'kys', 'rape', 'pedophile', 'nazi',
+  'sex tape', 'porn', 'onlyfans', 'nude', 'naked',
+  'كلب', 'عاهرة', 'شرموطة', 'منيوك', 'كس', 'زب', 'طيز', 'حقير', 'ابن الشرموطة',
+  'putain', 'salope', 'enculé', 'connard', 'merde', 'va te faire',
+];
+
+export function hasBlockedKeyword(text) {
+  const lower = String(text).toLowerCase();
+  return BLOCKED_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+export async function moderateText(text, options) {
+  if (!text?.trim()) return { ok: false, reason: 'Empty content' };
+  const trimmed = text.trim();
+  if (!options?.allowTrivial && trimmed.length < MIN_MEANINGFUL_LENGTH) {
+    return { ok: false, reason: 'Content too short — the Empire demands substance. Share something meaningful (15+ characters).' };
+  }
+  if (!options?.allowTrivial && TRIVIAL_PATTERNS.some((p) => p.test(trimmed))) {
+    return { ok: false, reason: 'Trivial content is not permitted in the Empire. Add depth to your message.' };
+  }
+  if (MEME_TRASH_PATTERNS.some((p) => p.test(trimmed))) {
+    return { ok: false, reason: 'Meme/trash content is not allowed. The Empire only accepts Education, Sports, Science, Art, Business, and meaningful Debates.' };
+  }
+  const key = process.env.OPENAI_API_KEY;   // optional, like the parent (createOptionalOpenAI)
+  if (!key) return { ok: true };
+  try {
+    const r = await fetch('https://api.openai.com/v1/moderations', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ input: trimmed.slice(0, 2000) }), signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return { ok: true };
+    const result = (await r.json()).results?.[0];
+    if (result?.flagged) {
+      const cats = Object.entries(result.categories).filter(([, v]) => v).map(([k]) => k).join(', ');
+      return { ok: false, reason: `Blocked by content guardian: ${cats}` };
+    }
+    return { ok: true };
+  } catch { return { ok: true }; }   // fail open, as in the parent
+}
+
+export async function validateContent(text, options) {
+  if (!text?.trim()) return { ok: false, reason: 'Content cannot be empty.' };
+  if (hasBlockedKeyword(text)) return { ok: false, reason: 'Prohibited content detected by the Empire Guardian.' };
+  return moderateText(text, options);
+}
+
+// Several fields at once (empty ones are skipped); returns the parent's reason string, or null when everything passes.
+export async function firstRefusal(texts, options) {
+  for (const t of texts) { if (typeof t === 'string' && t.trim()) { const v = await validateContent(t, options); if (!v.ok) return v.reason; } }
   return null;
 }
-const key = () => process.env.AI_API_KEY, base = () => process.env.AI_BASE_URL || 'https://api.openai.com/v1';
-async function remote(input) {   // OpenAI moderation (text and/or image) when AI_API_KEY is set; fails open on any error
-  if (!key() || !/openai\.com/.test(base())) return null;
-  try {
-    const r = await fetch(`${base()}/moderations`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key()}` }, body: JSON.stringify({ model: 'omni-moderation-latest', input }), signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null; const j = await r.json();
-    return j.results?.some((x) => x.flagged) ? REASON.ai : null;
-  } catch { return null; }
+// Parent wording for titles and usernames (routes/empire-media.ts, routes/auth.ts), followed by the exact reason.
+export async function refuseTitle(t) { if (!t?.trim()) return null; const v = await validateContent(t, { allowTrivial: true }); return v.ok ? null : `⚖️ العنوان مرفوض — الإمبراطورية ضد التفاهة، اختر عنواناً يليق بعملك\n${v.reason}`; }
+export async function refuseUsername(t) {
+  if (!t?.trim()) return null;
+  if (hasBlockedKeyword(t)) return 'اسم المستخدم يحتوي على كلمات ممنوعة — Nom d\'utilisateur interdit';
+  const m = await moderateText(t, { allowTrivial: true });
+  return m.ok ? null : 'اسم المستخدم رفضه فلتر المحتوى — اختر اسماً آخر | Nom rejeté par le filtre';
 }
-// returns a teaching message, or null when the content may be published
-export async function checkTexts(texts, opt) {
-  const list = texts.filter((x) => typeof x === 'string' && x.trim());
-  for (const t of list) { const m = local(t, opt); if (m) return m; }
-  return list.length ? remote(list.join('\n').slice(0, 4000)) : null;
-}
-export const checkImage = async (dataUrl) => (dataUrl ? remote([{ type: 'image_url', image_url: { url: dataUrl } }]) : null);
