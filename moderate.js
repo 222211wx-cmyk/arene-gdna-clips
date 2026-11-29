@@ -24,9 +24,33 @@ const BLOCKED_KEYWORDS = [
   'putain', 'salope', 'enculé', 'connard', 'merde', 'va te faire',
 ];
 
+// Arabic keywords match whole words only ("كس" blocks "كس" but not "كسب", "كسبت", "زبدة"). Arabic glues small
+// prefixes onto a word (ال، و، ف، ب، ل، ك), so "الكس" and "بكس" still count as "كس". Latin keywords keep substring matching.
+const ARABIC = /[\u0600-\u06FF]/;
+const AR_PREFIXES = ['ال', 'و', 'ف', 'ب', 'ل', 'ك'];
+const arTokens = (text) => String(text).replace(/[\u064B-\u065F\u0670\u0640]/g, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function arForms(tok) {   // the word itself plus the word with up to two glued prefixes removed
+  const out = new Set([tok]);
+  let frontier = [tok];
+  for (let i = 0; i < 2; i++) {
+    const next = [];
+    for (const t of frontier) for (const p of AR_PREFIXES) if (t.startsWith(p) && t.length > p.length) { out.add(t.slice(p.length)); next.push(t.slice(p.length)); }
+    frontier = next;
+  }
+  return out;
+}
+function hasArabicWord(tokens, kw) {
+  const k = arTokens(kw);
+  for (let i = 0; i + k.length <= tokens.length; i++) {
+    if (!arForms(tokens[i]).has(k[0])) continue;
+    if (k.slice(1).every((w, j) => tokens[i + 1 + j] === w)) return true;
+  }
+  return false;
+}
 export function hasBlockedKeyword(text) {
   const lower = String(text).toLowerCase();
-  return BLOCKED_KEYWORDS.some((kw) => lower.includes(kw));
+  const tokens = arTokens(text);
+  return BLOCKED_KEYWORDS.some((kw) => ARABIC.test(kw) ? hasArabicWord(tokens, kw) : lower.includes(kw));
 }
 
 export async function moderateText(text, options) {
