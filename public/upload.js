@@ -20,6 +20,10 @@ function stopAllMediaAuto() {
   document.querySelectorAll('video').forEach(v => { v.pause(); });
   document.querySelectorAll('audio').forEach(a => { a.pause(); });
 }
+// أوتوماتيكي: أي كليك على أي زر كيوقف الميديا
+document.addEventListener('click', (e) => {
+  if (e.target.closest('button')) stopAllMediaAuto();
+});
 
 /* ---------- UI ---------- */
 const sheet = $('up-sheet'), bar = $('up-bar'), label = $('up-label'), result = $('up-result');
