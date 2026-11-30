@@ -15,6 +15,12 @@ const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
 const originals = new Map();   // clip key -> original File (this device, this session only)
 let busy = false;
 
+// === إيقاف أوتوماتيكي مع زر Import ===
+function stopAllMediaAuto() {
+  document.querySelectorAll('video').forEach(v => { v.pause(); });
+  document.querySelectorAll('audio').forEach(a => { a.pause(); });
+}
+
 /* ---------- UI ---------- */
 const sheet = $('up-sheet'), bar = $('up-bar'), label = $('up-label'), result = $('up-result');
 // open/close (X, Back, Esc) are handled by app.js through the history stack
