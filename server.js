@@ -87,6 +87,7 @@ checkBucket(true).then((h) => { console.log(h.ok ? `[r2] bucket ${R2_BUCKET} OK`
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => { console.error(e); res.status(500).json({ error: e.message }); });
 
 const app = express();
+app.get('/health', (req, res) => { res.json({ ok: true }); });
 app.set('trust proxy', true);
 // One domain, one link: www -> apex, http -> https (301), before anything else.
 app.use((req, res, next) => {
