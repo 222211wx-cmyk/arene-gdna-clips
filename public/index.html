@@ -377,10 +377,11 @@ function closeInscription(){
 }
 </script>
 <!-- BAR GDNA - Clips + Messages + Boutique -->
-<div id="gdna-bar" style="position:fixed;bottom:0;left:0;right:0;display:flex;z-index:999;background:#111;padding:10px;">
-  <button onclick="showTab('clips')" style="flex:1">🎬 Clips</button>
-  <button onclick="showTab('messages')" style="flex:1">📞💬 Messages</button>
-  <button onclick="showTab('shop')" style="flex:1">🛍️ Boutique</button>
+<div id="gdna-bar" style="position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:#fff;border-top:1px solid #eee;padding:8px 0 10px;z-index:9999">
+  <button onclick="showTab('clips')" style="flex:1;border:none;background:none">🎬<br>Clips</button>
+  <button onclick="showTab('messages')" style="flex:1;border:none;background:none">💬<br>Messages</button>
+  <button onclick="showTab('shop')" style="flex:1;border:none;background:none">🛍️<br>Boutique</button>
+  <button onclick="showTab('messages')" style="flex:1;border:none;background:none">📞<br>Appels</button>
 </div>
 
 <!-- TABS -->
