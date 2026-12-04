@@ -42,7 +42,7 @@
     return fetch(url, { method: method, credentials: 'same-origin', cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Une erreur est survenue'); e.auth = r.status === 401; e.field = j.field; throw e; } return j; }); });
   }
-  function fail(e) { if (e && e.auth) needLogin(); else toast((e && e.message) || 'Une erreur est survenue'); }
+  function fail(e){ toast((e && e.message) || 'Une erreur'); }
   // Camera file names (VID_2025..., IMG_...) are never shown as a title.
   function cleanTitle(t) {
     return String(t || '').replace(/\b(?:VID|IMG|MOV|MVI|PXL|DSC|PIC|WA|Screenrecording|Screen[ _-]?Recording)[-_ ]*\d[\d_\s-]*/gi, ' ').replace(/\.(?:mp4|mov|webm)\b/gi, ' ')
@@ -1421,5 +1421,11 @@ function showTab(tab){
     window.scrollTo(0,0);
   }
   // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
+  history.pushState(null,'','?tab='+tab);
+}
+function showTab(tab){
+  document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
+  document.getElementById('tab-shop').style.display = tab==='shop' ? 'block' : 'none';
+  if(tab==='clips'){ window.scrollTo(0,0); }
   history.pushState(null,'','?tab='+tab);
 }
