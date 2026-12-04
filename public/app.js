@@ -1412,4 +1412,14 @@
   /* boot */
   Promise.all([refreshMe(), loadFeed()]).then(function () { ready = true; render(); icons(); });
   window.addEventListener('load', icons);
-})();
+})();// ربط التابات - بلا خروج من الموقع - بلا Reload
+function showTab(tab){
+  document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
+  document.getElementById('tab-shop').style.display = tab==='shop' ? 'block' : 'none';
+  // Clips كيبقى هو الأصل - ملي ترجع - كتلقاه فبلاصتو
+  if(tab==='clips'){
+    window.scrollTo(0,0);
+  }
+  // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
+  history.pushState(null,'','?tab='+tab);
+}
