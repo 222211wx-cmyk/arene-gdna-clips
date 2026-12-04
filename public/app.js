@@ -1422,10 +1422,12 @@ function showTab(tab){
   }
   // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
   history.pushState(null,'','?tab='+tab);
+
+function openFrame(url){
+  document.getElementById('gdna-iframe').src = url;
+  document.getElementById('gdna-frame').style.display = 'block';
 }
-function showTab(tab){
-  document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
-  document.getElementById('tab-shop').style.display = tab==='shop' ? 'block' : 'none';
-  if(tab==='clips'){ window.scrollTo(0,0); }
-}
+function closeFrame(){
+  document.getElementById('gdna-frame').style.display = 'none';
+  document.getElementById('gdna-iframe').src = '';
 }
