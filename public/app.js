@@ -1427,5 +1427,5 @@ function showTab(tab){
   document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
   document.getElementById('tab-shop').style.display = tab==='shop' ? 'block' : 'none';
   if(tab==='clips'){ window.scrollTo(0,0); }
-  history.pushState(null,'','?tab='+tab);
+}
 }
