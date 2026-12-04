@@ -376,6 +376,22 @@ function closeInscription(){
   document.body.classList.remove('modal-open');
 }
 </script>
+<!-- BAR GDNA - Clips + Messages + Boutique -->
+<div id="gdna-bar" style="position:fixed;bottom:0;left:0;right:0;display:flex;z-index:999;background:#111;padding:10px;">
+  <button onclick="showTab('clips')" style="flex:1">🎬 Clips</button>
+  <button onclick="showTab('messages')" style="flex:1">📞💬 Messages</button>
+  <button onclick="showTab('shop')" style="flex:1">🛍️ Boutique</button>
+</div>
 
+<!-- TABS -->
+<div id="tab-messages" style="display:none">
+  <button onclick="showTab('clips')">← Retour à Clips</button>
+  <div id="messages-content">... المحادثات + Calls هنا ...</div>
+</div>
+
+<div id="tab-shop" style="display:none">
+  <button onclick="showTab('clips')">← Retour à Clips</button>
+  <div id="shop-content">... Boutique هنا ...</div>
+</div>
 </body>
 </html>
