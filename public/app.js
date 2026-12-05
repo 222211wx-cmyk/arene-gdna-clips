@@ -1077,7 +1077,8 @@
 
   /* ---- profile (me / others): header, edit, gallery [Photos | Vidéos | Clips] ---- */
   function statBox(n, l, id) { return '<button ' + (id ? 'data-tabgo="' + id + '"' : '') + ' class="rounded-xl bg-neutral-900 py-2 text-center"><div class="text-xl font-extrabold">' + n + '</div><div class="text-xs text-neutral-400">' + l + '</div></button>'; }
-  var EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
+  var EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'application/pdf': 'pdf', 'video/3gpp': '3gp', 'video/x-m4v': 'm4v' };
+  var kindOf = function (f) { var e = (EXT[f.type] || ((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1] || '')).toLowerCase().replace('jpeg', 'jpg'); return e === 'pdf' ? 'pdf' : /^(mp4|mov|webm|m4v|3gp)$/.test(e) ? 'video' : 'photo'; };
   var upXhr = null, upCancel = false;
   // file -> R2 (presigned PUT) -> returns the object key
   function putFile(slot, file, onProgress) {
@@ -1169,8 +1170,8 @@
   function gallery(body, u, kind, mine) {
     var photo = kind === 'photo';
     function draw(items) {
-      body.innerHTML = '<div class="sticky -top-4 z-10 -mx-4 mb-3 flex items-center justify-between bg-neutral-950 px-4 py-2"><button id="g-back" class="' + btn2 + ' !py-2">‹ Retour</button><button id="g-x" aria-label="Fermer" class="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-800 text-lg">✕</button></div>' + (mine ? '<label for="g-pv" class="text-xs font-bold text-neutral-300">Visibilité des nouveaux ajouts</label><select id="g-pv" class="' + inp + ' mb-2 mt-1"><option value="public">Public</option><option value="followers">Abonnés uniquement</option><option value="private">Privé</option></select><label class="' + btn + ' mb-3 flex cursor-pointer items-center justify-center gap-2 text-center">' + (photo ? 'Ajouter une photo' : 'Ajouter une vidéo') + '<input id="g-file" type="file" class="sr-only" multiple accept="' + (photo ? 'image/jpeg,image/png,image/webp,image/gif' : 'video/mp4,video/quicktime,video/webm') + '"></label><div id="g-st" class="mb-2 text-xs text-neutral-400"></div>' : '') +
-        (items.length ? '<div class="grid grid-cols-3 gap-2">' + items.map(function (m) { return '<div class="relative aspect-square"><button data-m="' + m.id + '" class="relative h-full w-full overflow-hidden rounded-xl bg-neutral-800">' + (photo ? '<img src="' + esc(m.url) + '" loading="lazy" alt="" class="h-full w-full object-cover">' : '<video src="' + esc(m.url) + '#t=0.1" preload="metadata" muted playsinline class="h-full w-full object-cover"></video><span class="absolute bottom-1 right-1 rounded-full bg-black/60 px-1.5 text-[10px]">▶</span>') + lockIcon(m.privacy) + '</button>' + (mine ? dots('media', m.id) : '') + '</div>'; }).join('') + '</div>'
+      body.innerHTML = '<div class="sticky -top-4 z-10 -mx-4 mb-3 flex items-center justify-between bg-neutral-950 px-4 py-2"><button id="g-back" class="' + btn2 + ' !py-2">‹ Retour</button><button id="g-x" aria-label="Fermer" class="flex h-11 w-11 items-center justify-center rounded-full bg-neutral-800 text-lg">✕</button></div>' + (mine ? '<label for="g-pv" class="text-xs font-bold text-neutral-300">Visibilité des nouveaux ajouts</label><select id="g-pv" class="' + inp + ' mb-2 mt-1"><option value="public">Public</option><option value="followers">Abonnés uniquement</option><option value="private">Privé</option></select><label class="' + btn + ' mb-3 flex cursor-pointer items-center justify-center gap-2 text-center">' + (photo ? 'Ajouter une photo ou un PDF' : 'Ajouter une vidéo') + '<input id="g-file" type="file" class="sr-only" multiple accept="' + 'image/*,video/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm,.m4v,.3gp' + '"></label><div id="g-st" class="mb-2 text-xs text-neutral-400"></div>' : '') +
+        (items.length ? '<div class="grid grid-cols-3 gap-2">' + items.map(function (m) { return '<div class="relative aspect-square"><button data-m="' + m.id + '" class="relative h-full w-full overflow-hidden rounded-xl bg-neutral-800">' + (m.kind === 'pdf' ? '<span class="flex h-full w-full flex-col items-center justify-center gap-1 text-xs font-bold"><i data-lucide="file-text" class="h-8 w-8"></i>PDF</span>' : photo ? '<img src="' + esc(m.url) + '" loading="lazy" alt="" class="h-full w-full object-cover">' : '<video src="' + esc(m.url) + '#t=0.1" preload="metadata" muted playsinline class="h-full w-full object-cover"></video><span class="absolute bottom-1 right-1 rounded-full bg-black/60 px-1.5 text-[10px]">▶</span>') + lockIcon(m.privacy) + '</button>' + (mine ? dots('media', m.id) : '') + '</div>'; }).join('') + '</div>'
           : (mine ? '<div class="rounded-2xl bg-neutral-900 p-5 text-center text-sm text-neutral-300">' + (photo ? 'Aucune photo pour le moment. Ajoutez votre première photo.' : 'Aucune vidéo pour le moment. Ajoutez votre première vidéo.') + '</div>' : msg(photo ? 'Aucune photo.' : 'Aucune vidéo.')));
       body.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () { var m = items.filter(function (x) { return String(x.id) === b.dataset.m; })[0]; view(m); }; });
       $('g-back').onclick = goBack; $('g-x').onclick = goBack;
@@ -1184,16 +1185,17 @@
         files.reduce(function (p, file, i) {
           return p.then(function () {
             if (upCancel) return;
-            return putFile(photo ? 'photo' : 'video', file, function (r) { var pr = $('g-pr'); if (pr) pr.textContent = 'Envoi ' + (i + 1) + '/' + files.length + ' : ' + Math.round(r * 100) + ' %'; })
-              .then(function (key) { return api('POST', '/api/me/media', { kind: kind, key: key, privacy: $('g-pv').value }); })
-              .then(function (r) { if (r.media) items.unshift(r.media); n++; })
+            var fk = kindOf(file); return putFile(fk, file, function (r) { var pr = $('g-pr'); if (pr) pr.textContent = 'Envoi ' + (i + 1) + '/' + files.length + ' : ' + Math.round(r * 100) + ' %'; })
+              .then(function (key) { return api('POST', '/api/me/media', { kind: fk, key: key, privacy: $('g-pv').value }); })
+              .then(function (r) { if (!r.media) throw new Error('Fichier envoyé mais non enregistré, réessayez'); if ((fk === 'video') === !photo) items.unshift(r.media); else toast(fk === 'video' ? 'Vidéo ajoutée dans l’onglet Vidéos' : 'Ajouté dans l’onglet Photos'); n++; })
               .catch(function (e) { bad++; if (!upCancel) toast(e.message); });
           });
-        }, Promise.resolve()).then(function () { if (upCancel) { toast('Envoi annulé'); return goBack(); } if ($('g-file')) { draw(items); if (n) toast(n + (photo ? ' photo(s) ajoutée(s)' : ' vidéo(s) ajoutée(s)')); } });
+        }, Promise.resolve()).then(function () { if (upCancel) { toast('Envoi annulé'); return goBack(); } if ($('g-file')) { draw(items); if (n) toast(n + ' fichier(s) ajouté(s)'); } });
       };
     }
     function view(m) {
       if (!m) return;
+      if (m.kind === 'pdf') { window.open(m.url, '_blank', 'noopener'); return; }
       openModal(head(photo ? 'Photo' : 'Vidéo') + (photo ? '<img src="' + esc(m.url) + '" alt="" class="max-h-[60vh] w-full rounded-xl object-contain">' : '<video src="' + esc(m.url) + '" controls autoplay playsinline class="max-h-[60vh] w-full rounded-xl bg-black"></video>') + (mine ? '<button id="g-del" class="mt-3 w-full rounded-full border border-red-500 px-5 py-2.5 text-sm font-bold text-red-400">Supprimer</button>' : ''));
       if (mine) $('g-del').onclick = function () { api('DELETE', '/api/me/media/' + m.id).then(function () { var k = items.indexOf(m); if (k >= 0) items.splice(k, 1); closeOverlay(); setTimeout(function () { draw(items); }, 0); }).catch(fail); };
     }
@@ -1209,17 +1211,19 @@
     var avatarFile = null, coverFile = null, fld = function (id, label, val, extra) { return '<label for="' + id + '" class="text-xs font-bold text-neutral-300">' + label + '</label>' + extra.replace('{v}', esc(val)); };
     setPage(pageHead('Modifier le profil') +
       '<form id="ed" class="flex flex-col gap-3" action="javascript:void(0)" novalidate>' +
-      '<div class="text-xs font-bold text-neutral-300">Photo de couverture</div><label class="relative block h-28 cursor-pointer overflow-hidden rounded-xl bg-neutral-800"><img id="ed-cv" alt="" class="h-full w-full object-cover ' + (u.cover ? '' : 'hidden') + '" ' + (u.cover ? 'src="' + esc(u.cover) + '"' : '') + '><span class="absolute inset-0 flex items-center justify-center bg-black/30 text-sm font-bold">Changer la couverture</span><input id="ed-cvf" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only"></label>' +
-      '<div class="text-xs font-bold text-neutral-300">Photo de profil</div><label class="flex cursor-pointer items-center gap-3"><span id="ed-av" class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold text-xl font-extrabold text-black">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</span><span class="' + btn2 + '">Changer la photo</span><input id="ed-avf" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only"></label>' +
+      '<div class="text-xs font-bold text-neutral-300">Photo de couverture</div><label class="relative block h-28 cursor-pointer overflow-hidden rounded-xl bg-neutral-800"><img id="ed-cv" alt="" class="h-full w-full object-cover ' + (u.cover ? '' : 'hidden') + '" ' + (u.cover ? 'src="' + esc(u.cover) + '"' : '') + '><span class="absolute inset-0 flex items-center justify-center bg-black/30 text-sm font-bold">Changer la couverture</span><input id="ed-cvf" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif" class="sr-only"></label>' +
+      '<div class="text-xs font-bold text-neutral-300">Photo de profil</div><label class="flex cursor-pointer items-center gap-3"><span id="ed-av" class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gold text-xl font-extrabold text-black">' + (u.avatar ? '<img src="' + esc(u.avatar) + '" alt="" class="h-full w-full object-cover">' : esc(initials(u.name))) + '</span><span class="' + btn2 + '">Changer la photo</span><input id="ed-avf" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif" class="sr-only"></label>' +
       fld('ed-n', 'Nom', u.name, '<input id="ed-n" name="name" type="text" autocomplete="name" enterkeyhint="next" maxlength="40" value="{v}" class="' + inp + '">') +
       fld('ed-u', 'Nom d’utilisateur', u.handle, '<input id="ed-u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="24" value="{v}" class="' + inp + '">') +
       fld('ed-b', 'Bio', u.bio || '', '<textarea id="ed-b" name="bio" rows="3" maxlength="300" enterkeyhint="enter" placeholder="Parlez de vous…" class="' + inp + '">{v}</textarea>') +
       fld('ed-c', 'Ville', u.city || '', '<input id="ed-c" name="city" type="text" autocomplete="address-level2" enterkeyhint="next" maxlength="60" value="{v}" class="' + inp + '">') +
       fld('ed-l', 'Lien', u.link || '', '<input id="ed-l" name="link" type="url" inputmode="url" autocomplete="url" autocapitalize="none" enterkeyhint="done" maxlength="200" placeholder="https://…" value="{v}" class="' + inp + '">') +
       '<div id="ed-err" role="alert" class="min-h-[18px] text-sm text-red-400"></div><div class="flex gap-2"><button type="button" id="ed-x" class="' + btn2 + ' flex-1">Annuler</button><button id="ed-go" class="' + btn + ' flex-1">Enregistrer</button></div></form>');
-    function pick(inpId, fn) { $(inpId).onchange = function () { var f = this.files && this.files[0]; if (!f) return; fn(f, URL.createObjectURL(f)); }; }
-    pick('ed-avf', function (f, url) { avatarFile = f; $('ed-av').innerHTML = '<img src="' + url + '" alt="" class="h-full w-full object-cover">'; });
-    pick('ed-cvf', function (f, url) { coverFile = f; var i = $('ed-cv'); i.src = url; i.classList.remove('hidden'); });
+    function pick(inpId, fn) { $(inpId).onchange = function () { var f = this.files && this.files[0]; if (!f) return; if (!/^(jpg|png|webp|gif)$/.test((EXT[f.type] || ((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1] || '')).toLowerCase().replace('jpeg', 'jpg'))) { this.value = ''; return toast('Format non supporté. Utilisez JPG, PNG, WebP ou GIF.'); } fn(f, URL.createObjectURL(f)); }; }
+    // the photo is sent to R2 and saved on the profile (DB) right at selection; errors are shown
+    function sendNow(slot, f, k) { toast('Envoi de la photo…'); return putFile(slot, f).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }).then(function () { if (slot === 'avatar') avatarFile = null; else coverFile = null; toast('Photo enregistrée'); return refreshMe(); }).catch(function (e) { toast((e && e.message) || 'Envoi impossible'); }); }
+    pick('ed-avf', function (f, url) { avatarFile = f; $('ed-av').innerHTML = '<img src="' + url + '" alt="" class="h-full w-full object-cover">'; sendNow('avatar', f, 'avatar_key'); });
+    pick('ed-cvf', function (f, url) { coverFile = f; var i = $('ed-cv'); i.src = url; i.classList.remove('hidden'); sendNow('cover', f, 'cover_key'); });
     $('ed-x').onclick = function () { profilePage(); };
     $('ed').onsubmit = function (e) {
       e.preventDefault(); $('ed-err').textContent = '';
@@ -1228,7 +1232,7 @@
       pendApply(); paintEq(); toast('Profil enregistré'); profilePage();
       // photos need the network: upload in the background, silently keep the text edits either way
       var up = function (slot, file, k) { return file ? putFile(slot, file).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }) : Promise.resolve(); };
-      up('avatar', avatarFile, 'avatar_key').then(function () { return up('cover', coverFile, 'cover_key'); }).then(function () { return (avatarFile || coverFile) ? refreshMe() : null; }).catch(function () { /* offline: photo not sent */ });
+      up('avatar', avatarFile, 'avatar_key').then(function () { return up('cover', coverFile, 'cover_key'); }).then(function () { return (avatarFile || coverFile) ? refreshMe() : null; }).catch(function (e) { toast((e && e.message) || 'Photo non envoyée'); });
       pendSync();
     };
     if (focusId === 'bio') { $('ed-b').focus(); } else if (focusId === 'avatar') { try { $('ed-avf').click(); } catch (x) { /* user taps */ } }

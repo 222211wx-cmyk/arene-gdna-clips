@@ -116,10 +116,12 @@ ALTER TABLE clips.users ADD COLUMN IF NOT EXISTS cover_key text;
 CREATE TABLE IF NOT EXISTS clips.media (
   id bigserial PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('photo','video')),
+  kind text NOT NULL CHECK (kind IN ('photo','video','pdf')),
   key text UNIQUE NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE clips.media DROP CONSTRAINT IF EXISTS media_kind_check;
+ALTER TABLE clips.media ADD CONSTRAINT media_kind_check CHECK (kind IN ('photo','video','pdf'));
 CREATE INDEX IF NOT EXISTS media_user_idx ON clips.media (user_id, kind, created_at DESC);
 CREATE TABLE IF NOT EXISTS clips.favorites (
   user_id uuid NOT NULL REFERENCES clips.users(id) ON DELETE CASCADE,
@@ -341,7 +343,7 @@ export async function addMedia(userId, kind, key, privacy = 'public') {
 }
 export async function listMedia(userId, kind, viewerId) {
   const own = viewerId === userId;
-  const { rows } = await pool.query(`SELECT m.id, m.kind, m.key, m.privacy, m.created_at FROM clips.media m WHERE m.user_id = $1 AND m.kind = $2
+  const { rows } = await pool.query(`SELECT m.id, m.kind, m.key, m.privacy, m.created_at FROM clips.media m WHERE m.user_id = $1 AND (m.kind = $2 OR ($2 = 'photo' AND m.kind = 'pdf'))
     AND ($3::boolean OR m.privacy = 'public' OR (m.privacy = 'followers' AND ${accepted(4, '$1::uuid')})) ORDER BY m.created_at DESC, m.id DESC LIMIT 200`, [userId, kind, own, viewerId || null]);
   return rows;
 }
