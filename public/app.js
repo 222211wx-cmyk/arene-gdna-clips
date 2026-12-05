@@ -40,7 +40,7 @@
   function toast(m) { var t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 2600); }
   function api(method, url, body) {
     return fetch(url, { method: method, credentials: 'same-origin', cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Une erreur est survenue'); e.auth = r.status === 401; e.field = j.field; throw e; } return j; }); });
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Une erreur est survenue'); e.auth = r.status === 401; e.status = r.status < 500 ? r.status : undefined; e.field = j.field; throw e; } return j; }); });
   }
   function fail(e){ toast((e && e.message) || 'Une erreur'); }
   // Camera file names (VID_2025..., IMG_...) are never shown as a title.
@@ -117,8 +117,21 @@
   }
   function refreshMe() {
     // only an explicit 401 means signed out: a network blip or a 5xx keeps the session (the user is never asked to log in again for that)
-    return api('GET', '/api/me').then(function (r) { me = r.user; unread = r.unread || 0; badge(); paintEq(); syncPrefs(); }).catch(function (e) { if (e && e.auth) me = null; });
+    return api('GET', '/api/me').then(function (r) { me = r.user; pendApply(); unread = r.unread || 0; badge(); paintEq(); syncPrefs(); }).catch(function (e) { if (e && e.auth) me = null; });
   }
+  // offline-first profile edits: saved on the device at once, synced to the server in the background
+  var PEND = 'arena.pendingProfile';
+  function pendGet() { try { return JSON.parse(localStorage.getItem(PEND) || 'null'); } catch (e) { return null; } }
+  function pendSet(p) { try { if (p) localStorage.setItem(PEND, JSON.stringify(p)); else localStorage.removeItem(PEND); } catch (e) { /* storage full or blocked */ } }
+  function pendApply() { var p = pendGet(); if (p && me && p.uid === me.id) { var d = p.data; if ('display_name' in d) me.name = d.display_name; if ('username' in d) me.handle = d.username; ['bio', 'city', 'link'].forEach(function (k) { if (k in d) me[k] = d[k]; }); } }
+  var pendBusy = false;
+  function pendSync() {
+    var p = pendGet(); if (!p || pendBusy || !me || p.uid !== me.id) return; pendBusy = true;
+    api('PATCH', '/api/me', p.data).then(function (r) { var q = pendGet(); if (q && q.rev === p.rev) pendSet(null); me = r.user; pendApply(); paintEq(); })
+      .catch(function (e) { if (e && !e.auth && e.status !== undefined) { var q = pendGet(); if (q && q.rev === p.rev) pendSet(null); toast(e.message); } /* network/auth/5xx: keep it, retry later */ })
+      .then(function () { pendBusy = false; var q = pendGet(); if (q && q.rev !== p.rev) pendSync(); });
+  }
+  window.addEventListener('online', pendSync); setInterval(pendSync, 20000);
   function badge() { var b = $('msg-badge'), n = me && me.settings.notifications ? unread : 0; b.hidden = !n; b.textContent = n > 99 ? '99+' : n; }
   setInterval(function () { if (me && !document.hidden) refreshMe(); }, 30000);
 
@@ -1209,12 +1222,14 @@
     pick('ed-cvf', function (f, url) { coverFile = f; var i = $('ed-cv'); i.src = url; i.classList.remove('hidden'); });
     $('ed-x').onclick = function () { profilePage(); };
     $('ed').onsubmit = function (e) {
-      e.preventDefault(); var go = $('ed-go'), err = $('ed-err'); err.textContent = ''; go.disabled = true; go.textContent = 'Enregistrement…';
+      e.preventDefault(); $('ed-err').textContent = '';
       var body = { display_name: $('ed-n').value, username: $('ed-u').value, bio: $('ed-b').value, city: $('ed-c').value, link: $('ed-l').value };
-      var up = function (slot, file, k) { return file ? putFile(slot, file).then(function (key) { body[k] = key; }) : Promise.resolve(); };
-      up('avatar', avatarFile, 'avatar_key').then(function () { return up('cover', coverFile, 'cover_key'); }).then(function () { return api('PATCH', '/api/me', body); })
-        .then(function (r) { me = r.user; paintEq(); toast('Profil enregistré'); profilePage(); })
-        .catch(function (x) { err.textContent = x.message; go.disabled = false; go.textContent = 'Enregistrer'; });
+      var old = pendGet(); pendSet({ uid: me.id, rev: Date.now(), data: Object.assign({}, old && old.uid === me.id ? old.data : {}, body) });
+      pendApply(); paintEq(); toast('Profil enregistré'); profilePage();
+      // photos need the network: upload in the background, silently keep the text edits either way
+      var up = function (slot, file, k) { return file ? putFile(slot, file).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }) : Promise.resolve(); };
+      up('avatar', avatarFile, 'avatar_key').then(function () { return up('cover', coverFile, 'cover_key'); }).then(function () { return (avatarFile || coverFile) ? refreshMe() : null; }).catch(function () { /* offline: photo not sent */ });
+      pendSync();
     };
     if (focusId === 'bio') { $('ed-b').focus(); } else if (focusId === 'avatar') { try { $('ed-avf').click(); } catch (x) { /* user taps */ } }
   }
@@ -1422,6 +1437,7 @@ function showTab(tab){
   }
   // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
   history.pushState(null,'','?tab='+tab);
+}
 
 function openFrame(url){
   document.getElementById('gdna-iframe').src = url;
