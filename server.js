@@ -366,17 +366,17 @@ social.get('/messages', needViewer, wrap(async (req, res) => {
 }));
 social.get('/me', wrap(async (req, res) => res.json({ user: await presentUser(req.user), unread: req.user ? await db.unreadCount(req.user.id) : 0 })));
 social.get('/me/saved', needViewer, wrap(async (req, res) => res.json({ clips: await presentAll(req, await db.savedClips(req.viewer.id)) })));
-const MEDIA_EXT = { photo: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' }, video: { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' } };
+const MEDIA_EXT = { photo: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' }, video: { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', '3gp': 'video/3gpp' }, pdf: { pdf: 'application/pdf' } };
 const MEDIA_MAX = { photo: 25 * 1048576, video: 500 * 1048576 };
-const profileKeyOk = (uid, k) => typeof k === 'string' && k.startsWith(`profile/${uid}/`) && /^profile\/[\w-]+\/[\w.-]+\.(jpg|jpeg|png|webp|gif|mp4|mov|webm)$/.test(k);
+const profileKeyOk = (uid, k) => typeof k === 'string' && k.startsWith(`profile/${uid}/`) && /^profile\/[\w-]+\/[\w.-]+\.(jpg|jpeg|png|webp|gif|mp4|mov|webm|m4v|3gp|pdf)$/.test(k);
 const needR2 = (req, res, next) => configured ? next() : res.status(503).json({ error: 'Stockage R2 non configuré' });
 // Presigned PUT straight to R2 for profile photos, cover, avatar and gallery items.
 social.post('/me/upload-url', needUser, needR2, wrap(async (req, res) => {
   const slot = String(req.body?.slot || ''), ext = String(req.body?.ext || '').toLowerCase().replace('jpeg', 'jpg'), size = Number(req.body?.size);
-  const kind = slot === 'video' ? 'video' : ['avatar', 'cover', 'photo'].includes(slot) ? 'photo' : null;
+  const kind = slot === 'video' ? 'video' : slot === 'pdf' ? 'pdf' : ['avatar', 'cover', 'photo'].includes(slot) ? 'photo' : null;
   if (!kind) return res.status(400).json({ error: 'type invalide' });
   const ct = MEDIA_EXT[kind][ext] || MEDIA_EXT[kind][ext === 'jpg' ? 'jpeg' : ext];
-  if (!ct) return res.status(400).json({ error: kind === 'photo' ? 'Ce format de photo de profil n’est pas lisible partout. Que faire : enregistrez-la en JPG ou PNG puis réessayez (هاد الصيغة ما كتخدمش، جرب JPG).' : 'Ce format de vidéo de profil n’est pas lisible partout. Que faire : exportez-la en MP4 puis réessayez, ou publiez-la comme clip normal (تقدر تنشرها كمقطع عادي بأي صيغة).' });
+  if (!ct) return res.status(400).json({ error: kind === 'pdf' ? 'Seuls les PDF sont acceptés ici.' : kind === 'photo' ? 'Ce format de photo de profil n’est pas lisible partout. Que faire : enregistrez-la en JPG ou PNG puis réessayez (هاد الصيغة ما كتخدمش، جرب JPG).' : 'Ce format de vidéo de profil n’est pas lisible partout. Que faire : exportez-la en MP4 puis réessayez, ou publiez-la comme clip normal (تقدر تنشرها كمقطع عادي بأي صيغة).' });
   if (!(size > 0) || size > R2_MAX) return res.status(400).json({ error: 'Taille invalide (limite technique de R2 : 5 TB).' });
   const key = `profile/${req.user.id}/${slot}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, ContentType: ct, CacheControl: IMMUTABLE }), { expiresIn: 3600 });
@@ -384,8 +384,8 @@ social.post('/me/upload-url', needUser, needR2, wrap(async (req, res) => {
 }));
 // Registers an uploaded gallery item (after checking it exists in R2).
 social.post('/me/media', needUser, needR2, wrap(async (req, res) => {
-  const kind = req.body?.kind === 'video' ? 'video' : req.body?.kind === 'photo' ? 'photo' : null, key = req.body?.key;
-  if (!kind || !profileKeyOk(req.user.id, key) || !/\/(photo|video)-/.test(key)) return res.status(400).json({ error: 'requête invalide' });
+  const kind = ['video', 'photo', 'pdf'].includes(req.body?.kind) ? req.body.kind : null, key = req.body?.key;
+  if (!kind || !profileKeyOk(req.user.id, key) || !key.includes(`/${kind}-`)) return res.status(400).json({ error: 'requête invalide' });
   try { await s3.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key })); } catch { return res.status(404).json({ error: 'Fichier absent de R2 : envoi incomplet' }); }
   const privacy = PRIVACY.includes(req.body?.privacy) ? req.body.privacy : 'public';
   const m = await db.addMedia(req.user.id, kind, key, privacy);
