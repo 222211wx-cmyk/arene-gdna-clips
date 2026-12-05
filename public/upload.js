@@ -66,8 +66,10 @@ $('st-tabs').onclick = (e) => {
 };
 
 /* ---------- file chosen -> studio ---------- */
-$('up-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; pickFile(f); };
-$('up-cam').onchange = $('up-selfie').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; pickFile(f); };
+// never clear the input right after the pick: the browser may drop the file's data. Clear it when the picker is opened again.
+for (const id of ['up-file', 'up-cam', 'up-selfie']) $(id).onclick = (e) => { e.target.value = ''; };
+$('up-file').onchange = (e) => { pickFile(e.target.files[0]); };
+$('up-cam').onchange = $('up-selfie').onchange = (e) => { pickFile(e.target.files[0]); };
 // drag and drop, and paste (Ctrl+V / long-press paste) anywhere while the importer is open
 const dropFile = (dt) => dt && (dt.files && dt.files[0] || [...(dt.items || [])].map((i) => i.kind === 'file' && i.getAsFile()).find(Boolean));
 ['dragover', 'drop'].forEach((t) => sheet.addEventListener(t, (e) => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); if (t === 'drop') pickFile(dropFile(e.dataTransfer)); }));
@@ -276,8 +278,9 @@ async function addUserSound(promise, cat, offset) {
     st.aud.mine[cat].unshift(item); note('au-msg', ''); addTrack(item, false, offset); return item;
   } catch (e) { note('au-msg', '❌ ' + e.message); }
 }
+$('au-file').onclick = (e) => { e.target.value = ''; };
 $('au-file').onchange = (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const f = e.target.files[0]; if (!f) return;
   if (f.size > 30 * 1048576) return note('au-msg', '❌ Fichier trop lourd (30 Mo maximum)');
   addUserSound(authFetch('/api/audio/upload?name=' + encodeURIComponent(f.name.replace(/\.[^.]+$/, '')), { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f }), st.aud.cat);
 };

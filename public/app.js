@@ -1079,6 +1079,11 @@
   function statBox(n, l, id) { return '<button ' + (id ? 'data-tabgo="' + id + '"' : '') + ' class="rounded-xl bg-neutral-900 py-2 text-center"><div class="text-xl font-extrabold">' + n + '</div><div class="text-xs text-neutral-400">' + l + '</div></button>'; }
   var EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'application/pdf': 'pdf', 'video/3gpp': '3gp', 'video/x-m4v': 'm4v' };
   var kindOf = function (f) { var e = (EXT[f.type] || ((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1] || '')).toLowerCase().replace('jpeg', 'jpg'); return e === 'pdf' ? 'pdf' : /^(mp4|mov|webm|m4v|3gp)$/.test(e) ? 'video' : 'photo'; };
+  // copy the picked file into memory at once (<=150 MB): a File can go stale between the pick and the upload (phone gallery / cloud files)
+  function snap(f) {
+    if (f.size > 150 * 1048576) return Promise.resolve(f);
+    return f.arrayBuffer().then(function (b) { var bl = new Blob([b], { type: f.type }); bl.name = f.name; return bl; }).catch(function (e) { throw new Error('Impossible de lire « ' + f.name + ' » (' + ((e && e.message) || 'fichier inaccessible') + '). Choisissez-le à nouveau.'); });
+  }
   var upXhr = null, upCancel = false;
   // file -> R2 (presigned PUT) -> returns the object key
   function putFile(slot, file, onProgress) {
@@ -1177,15 +1182,16 @@
       $('g-back').onclick = goBack; $('g-x').onclick = goBack;
       icons();
       body.querySelectorAll('[data-dots]').forEach(function (d) { d.onclick = function (e) { e.stopPropagation(); var m = items.filter(function (x) { return String(x.id) === d.dataset.dots; })[0]; privacyMenu('media', m.id, m.privacy, function (pv) { m.privacy = pv; draw(items); }); }; });
-      var f = $('g-file'); if (f) f.onchange = function () {
-        var files = Array.prototype.slice.call(f.files || []); f.value = ''; if (!files.length) return;
+      var f = $('g-file'); if (f) f.onclick = function () { this.value = ''; }; if (f) f.onchange = function () {
+        var files = Array.prototype.slice.call(f.files || []); if (!files.length) return;
+        var snaps = files.map(function (x) { var p = snap(x); p.catch(function () {}); return p; });
         var st = $('g-st'), n = 0, bad = 0; upCancel = false;
         st.innerHTML = '<button id="g-cancel" class="' + btn2 + ' !py-1.5 text-xs">Annuler l’envoi</button> <span id="g-pr"></span>';
         $('g-cancel').onclick = function () { upCancel = true; if (upXhr) upXhr.abort(); };
         files.reduce(function (p, file, i) {
           return p.then(function () {
             if (upCancel) return;
-            var fk = kindOf(file); return putFile(fk, file, function (r) { var pr = $('g-pr'); if (pr) pr.textContent = 'Envoi ' + (i + 1) + '/' + files.length + ' : ' + Math.round(r * 100) + ' %'; })
+            var fk = kindOf(file); return snaps[i].then(function (blob) { return putFile(fk, blob, function (r) { var pr = $('g-pr'); if (pr) pr.textContent = 'Envoi ' + (i + 1) + '/' + files.length + ' : ' + Math.round(r * 100) + ' %'; }); })
               .then(function (key) { return api('POST', '/api/me/media', { kind: fk, key: key, privacy: $('g-pv').value }); })
               .then(function (r) { if (!r.media) throw new Error('Fichier envoyé mais non enregistré, réessayez'); if ((fk === 'video') === !photo) items.unshift(r.media); else toast(fk === 'video' ? 'Vidéo ajoutée dans l’onglet Vidéos' : 'Ajouté dans l’onglet Photos'); n++; })
               .catch(function (e) { bad++; if (!upCancel) toast(e.message); });
@@ -1221,7 +1227,7 @@
       '<div id="ed-err" role="alert" class="min-h-[18px] text-sm text-red-400"></div><div class="flex gap-2"><button type="button" id="ed-x" class="' + btn2 + ' flex-1">Annuler</button><button id="ed-go" class="' + btn + ' flex-1">Enregistrer</button></div></form>');
     function pick(inpId, fn) { $(inpId).onchange = function () { var f = this.files && this.files[0]; if (!f) return; if (!/^(jpg|png|webp|gif)$/.test((EXT[f.type] || ((/\.([a-z0-9]+)$/i.exec(f.name) || [])[1] || '')).toLowerCase().replace('jpeg', 'jpg'))) { this.value = ''; return toast('Format non supporté. Utilisez JPG, PNG, WebP ou GIF.'); } fn(f, URL.createObjectURL(f)); }; }
     // the photo is sent to R2 and saved on the profile (DB) right at selection; errors are shown
-    function sendNow(slot, f, k) { toast('Envoi de la photo…'); return putFile(slot, f).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }).then(function () { if (slot === 'avatar') avatarFile = null; else coverFile = null; toast('Photo enregistrée'); return refreshMe(); }).catch(function (e) { toast((e && e.message) || 'Envoi impossible'); }); }
+    function sendNow(slot, f0, k) { toast('Envoi de la photo…'); return snap(f0).then(function (f) { return putFile(slot, f); }).then(function (key) { var d = {}; d[k] = key; return api('PATCH', '/api/me', d); }).then(function () { if (slot === 'avatar') avatarFile = null; else coverFile = null; toast('Photo enregistrée'); return refreshMe(); }).catch(function (e) { toast((e && e.message) || 'Envoi impossible'); }); }
     pick('ed-avf', function (f, url) { avatarFile = f; $('ed-av').innerHTML = '<img src="' + url + '" alt="" class="h-full w-full object-cover">'; sendNow('avatar', f, 'avatar_key'); });
     pick('ed-cvf', function (f, url) { coverFile = f; var i = $('ed-cv'); i.src = url; i.classList.remove('hidden'); sendNow('cover', f, 'cover_key'); });
     $('ed-x').onclick = function () { profilePage(); };
