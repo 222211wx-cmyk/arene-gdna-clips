@@ -1428,6 +1428,9 @@
       title('PLATEFORME');
       row('', 'Coins & XP', soon); row('', 'Clip Challenges', soon); row('', 'Arena Tagging', soon);
       row('', 'Aide', function () { viaSub('help'); });
+      row('', 'Amis', function () { close(); openFrame('/friends'); });
+      row('', 'Boutique', function () { close(); openFrame('/shop'); });
+      row('', 'Notifications', function () { viaSub('notif'); });
       document.body.appendChild(panel);
     }
     // the main ⋯ button (right rail, under Save) opens this panel, with or without an active clip. The top-left button is Settings (b-set).
