@@ -1440,23 +1440,18 @@
   /* boot */
   Promise.all([refreshMe(), loadFeed()]).then(function () { ready = true; render(); icons(); });
   window.addEventListener('load', icons);
-})();// ربط التابات - بلا خروج من الموقع - بلا Reload
-function showTab(tab){
-  document.getElementById('tab-messages').style.display = tab==='messages' ? 'block' : 'none';
-  document.getElementById('tab-shop').style.display = tab==='shop' ? 'block' : 'none';
-  // Clips كيبقى هو الأصل - ملي ترجع - كتلقاه فبلاصتو
-  if(tab==='clips'){
-    window.scrollTo(0,0);
+})();function openFrame(url){
+  var f=document.getElementById('gdna-frame');
+  if(!f){
+    f=document.createElement('div');f.id='gdna-frame';
+    f.style.cssText='position:fixed;inset:0;z-index:9998;background:#000;display:none;flex-direction:column';
+    f.innerHTML='<button id="gdna-close" style="align-self:flex-end;margin:8px;width:40px;height:40px;border-radius:50%;border:0;background:#222;color:#fff;font-size:18px">✕</button><iframe id="gdna-iframe" style="flex:1;width:100%;border:0;background:#fff"></iframe>';
+    document.body.appendChild(f);
+    document.getElementById('gdna-close').onclick=closeFrame;
   }
-  // حفظ التاب فـ URL باش ملي ترجع - ترجع لنفس التاب
-  history.pushState(null,'','?tab='+tab);
-}
-
-function openFrame(url){
-  document.getElementById('gdna-iframe').src = url;
-  document.getElementById('gdna-frame').style.display = 'block';
+  document.getElementById('gdna-iframe').src=url;f.style.display='flex';
 }
 function closeFrame(){
-  document.getElementById('gdna-frame').style.display = 'none';
-  document.getElementById('gdna-iframe').src = '';
+  var f=document.getElementById('gdna-frame');if(!f)return;
+  f.style.display='none';document.getElementById('gdna-iframe').src='';
 }
