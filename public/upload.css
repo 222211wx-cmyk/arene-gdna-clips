@@ -59,7 +59,7 @@
 .st-filters button{flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid #555;background:#222;color:#fff;font-size:13px;font-weight:700}
 .st-filters button.on{background:#fbbf24;color:#000;border-color:#fbbf24}
 
-#up-back{width:auto!important;border-radius:999px!important;padding:0 16px;font-size:14px!important;font-weight:700}
+#up-back{width:44px!important;height:44px!important;border-radius:50%!important;padding:0;transform:scale(.7);display:flex;align-items:center;justify-content:center}
 .up-head #up-title{flex:1;text-align:center;padding:0 8px}
 
 /* ===== Studio v2: clean layout. Mobile = one column (preview, tools, fields) with a fixed Publier bar; desktop = preview + tools left, fields right ===== */
