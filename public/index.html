@@ -26,6 +26,9 @@
   .rail-btn.on svg{fill:#ff2d55;stroke:#ff2d55}
   .rail-btn.saved svg,.rail-btn.fav svg{fill:#FFD700;stroke:#FFD700}
   #l-rail{position:fixed;z-index:30;left:max(12px,calc(50vw - 240px + 12px));top:calc(env(safe-area-inset-top) + 96px)}
+  /* All icon buttons at 0.7 (profile ones excluded: #l-eq, Profil tab) */
+  #b-prev,#b-home,#b-lang,#b-next,#b-x,#b-set,#r-snd,#l-rail .rail-btn,#l-del,aside .rail-btn{scale:.7}
+  .tab:not([data-tab="profile"]) svg{scale:.7}
   .tab.active{color:#fbbf24}.tab{color:rgba(255,255,255,.65)}
   svg.lucide{stroke-width:2}
   .glass{background:rgba(20,20,20,.65);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
@@ -79,9 +82,9 @@
       <button id="tab-clips" aria-label="Arena-Clips" aria-current="page" title="gdnaarena.app/Arena-Clips" class="flex min-w-0 flex-1 items-center justify-center whitespace-nowrap border-b-2 border-amber-400 pb-0.5 text-[13px] font-extrabold text-amber-400" data-notr>Arena-Clips</button>
       <button id="b-lang" aria-label="Langue" title="Langue" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/90 text-black"><i data-lucide="languages" class="h-4 w-4"></i></button>
       <button id="b-next" aria-label="Suivant" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
-      <button id="b-x" aria-label="Fermer" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><i data-lucide="x" class="h-4 w-4"></i></button>
     </div>
     <div class="mt-1 flex items-center justify-end gap-2">
+      <button id="b-x" aria-label="Retour aux Clips" title="Retour aux Clips" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 aria-disabled:opacity-30"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg></button>
       <form id="search-form" role="search" action="javascript:void(0)" class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
         <i data-lucide="search" class="h-5 w-5 shrink-0"></i>
         <input id="q" type="search" placeholder="Titre, légende, #tag ou créateur" enterkeyhint="search" autocomplete="off" aria-label="Recherche" class="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-white/70 outline-none">
