@@ -87,7 +87,7 @@
         <input id="q" type="search" placeholder="Titre, légende, #tag ou créateur" enterkeyhint="search" autocomplete="off" aria-label="Recherche" class="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-white/70 outline-none">
         <button id="q-clear" type="button" hidden aria-label="Effacer la recherche" class="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-xs">✕</button>
       </form>
-      <button id="up-open" aria-label="Importer" class="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-amber-400 px-3 text-sm font-bold text-black"><i data-lucide="upload" class="h-4 w-4"></i>Importer</button>
+<button id="up-open" aria-label="Importer" title="Importer" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-400 text-black" style="transform:scale(.7)"><i data-lucide="plus" class="h-6 w-6"></i></button>
     </div>
   </header>
   <!-- Settings button: top-left, directly above T (replaces the old vertical ellipsis) -->
@@ -159,7 +159,7 @@
 
   <!-- Importer (upload studio, handled by upload.js) -->
   <div class="up-sheet" id="up-sheet" hidden>
-    <div class="up-head"><button id="up-back" aria-label="Retour">‹ Retour</button><button id="up-lang" aria-label="Langue" title="Langue"><i data-lucide="languages" class="h-5 w-5"></i></button><span id="up-title">Nouveau clip</span><button id="up-close" aria-label="Fermer">✕</button></div>
+    <div class="up-head"><button id="up-back" aria-label="Retour aux Clips" title="Retour aux Clips" style="transform:scale(.7);width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></svg></button><button id="up-lang" aria-label="Langue" title="Langue"><i data-lucide="languages" class="h-5 w-5"></i></button><span id="up-title">Nouveau clip</span><button id="up-close" aria-label="Fermer">✕</button></div>
     <div class="st-step" id="st-1">
       <label class="up-pick" id="up-pick">Galerie, photos, vidéos ou fichiers<input type="file" id="up-file" accept="video/*,image/*,.mp4,.mov,.hevc,.h265,.webm,.mkv,.m4v,.3gp,.avi,.jpg,.jpeg,.png,.heic,.heif,.webp,.zip,.7z,.rar,.tar,.gz,.tgz,.bz2,.xz" hidden></label>
       <label class="up-pick up-alt">Filmer avec la caméra<input type="file" id="up-cam" accept="video/*" capture="environment" hidden></label>
@@ -293,101 +293,5 @@
   window.ARENA_LINKED_TO_QAISYPRO = true;
   console.log("Arena-Clips مربوط بالوحش ✅");
 </script>                                                  
-</body>
-  <body>
-
-<!-- HEADER ORIGINAL GDNA ARENA -->
-<header class="header-arena">
-  <div class="logo">GDNA <span>ARENA</span></div>
-  <div class="search-bar">
-    <input type="text" placeholder="Rechercher..." />
-    <button>🔍</button>
-  </div>
-  <button class="btn-importer" onclick="openInscription()">Importer</button>
-</header>
-
-<!-- ARENA-CLIPS ORIGINAL -->
-<main>
-  <h2>Arena-Clips</h2>
-  <p>Agadir morocco</p>
-  <div id="clips-container"></div>
-</main>
-
-<!-- TABLEAU INSCRIPTION - FIXÉ - RESPECT ORIGINAL -->
-<div id="inscriptionModal" class="gdna-modal" style="display:none;">
-  <div class="gdna-modal-box">
-    <button class="close-btn" onclick="closeInscription()">✕</button>
-    <div class="logo">GDNA <span>ARENA</span></div>
-    <h2>Créer mon compte</h2>
-    <p class="subtitle">Rejoins Arena-Clips - 1GB = 1.05 USD</p>
-
-    <label>Nom complet</label>
-    <input type="text" placeholder="Ex: Youssef El Amrani" />
-
-    <label>Email</label>
-    <input type="email" placeholder="Ex: youssef@gmail.com" />
-
-    <label>Téléphone</label>
-    <input type="tel" placeholder="Ex: 06 00 00 00 00" />
-
-    <label>Mot de passe</label>
-    <input type="password" placeholder="********" />
-
-    <button class="btn-create">Créer mon compte</button>
-    <p class="login-link">J'ai déjà un compte ? <b>Se connecter</b></p>
-  </div>
-</div>
-
-<!-- BOTTOM NAV ORIGINAL -->
-<nav class="bottom-nav">
-  <span>Accueil</span>
-  <span>Recherche</span>
-  <span>Clips</span>
-  <span>Messages</span>
-  <span>Profil</span>
-</nav>
-
-<style>
-.header-arena{display:flex;justify-content:space-between;align-items:center;padding:12px;background:#000;color:#fff}
-.logo{font-size:22px;font-weight:900;color:#fff}.logo span{color:#FFD400}
-.search-bar input{height:36px;border-radius:20px;border:1px solid #333;background:#1a1a1a;color:#fff;padding:0 12px}
-.btn-importer{background:#FFD400;border:none;padding:8px 14px;border-radius:20px;font-weight:800}
-.gdna-modal{position:fixed;inset:0;background:#000;z-index:9999;overflow-y:auto;padding:20px 16px 40px 16px}
-.gdna-modal-box{display:flex;flex-direction:column;gap:10px;max-width:420px;margin:0 auto}
-.close-btn{align-self:flex-end;background:#222;color:#fff;border:none;width:36px;height:36px;border-radius:50%;font-size:18px}
-.gdna-modal-box h2{color:#fff;text-align:center;margin:4px 0 0 0}
-.subtitle{color:#999;text-align:center;font-size:13px;margin:0 0 12px 0}
-.gdna-modal-box label{color:#fff;font-size:14px;font-weight:600;margin-top:6px}
-.gdna-modal-box input{width:100%;height:52px;background:#1a1a1a;border:1px solid #333;border-radius:12px;padding:0 14px;color:#fff;font-size:16px;box-sizing:border-box}
-.gdna-modal-box input:focus{border-color:#FFD400;outline:none}
-.btn-create{width:100%;height:52px;background:#FFD400;color:#000;font-weight:800;font-size:16px;border:none;border-radius:12px;margin-top:16px}
-.login-link{color:#999;text-align:center;font-size:14px}.login-link b{color:#FFD400}
-.bottom-nav{display:flex;justify-content:space-around;padding:12px;background:#111;color:#fff;position:fixed;bottom:0;left:0;right:0}
-body.modal-open .header-arena,body.modal-open .bottom-nav{display:none!important}
-</style>
-
-<script>
-function openInscription(){
-  document.getElementById('inscriptionModal').style.display='block';
-  document.body.classList.add('modal-open');
-}
-function closeInscription(){
-  document.getElementById('inscriptionModal').style.display='none';
-  document.body.classList.remove('modal-open');
-}
-<!-- BAR GDNA - Clips + Vrais Sections - Iframe - Clips intact -->
-<style>
-#gdna-bar{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-around;background:#fff;border-top:1px solid #eee;padding:8px 0 10px;z-index:9999}
-#gdna-bar button{flex:1;border:none;background:none;font-size:12px}
-#gdna-frame{position:fixed;inset:0;background:#fff;z-index:9998;display:none}
-#gdna-frame iframe{width:100%;height:100%;border:none}
-</style>
-<div id="gdna-bar">
-  <button onclick="closeFrame()">🎬<br>Clips</button>
-  <button onclick="openFrame('/messages')">💬<br>Messages</button>
-  <button onclick="openFrame('/shop')">🛍️<br>Boutique</button>
-  <button onclick="openFrame('/calls')">📞<br>Appels</button>
-</div>
-<div id="gdna-frame"><iframe id="gdna-iframe" src=""></iframe></div>
 </body>
 </html>
