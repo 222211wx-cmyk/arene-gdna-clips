@@ -1061,7 +1061,18 @@
   var CK = 'linkedContacts';
   function contactsBtn() {
     var n = 0; try { n = JSON.parse(localStorage.getItem(CK) || '[]').length; } catch (e) {}
-    return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>';
+    return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>' + inviteBox();
+  }
+  /* invite through WhatsApp / Messenger / SMS: plain deep links, no API key, works in any browser */
+  function inviteBox() {
+    var link = location.origin + '/', text = 'Rejoins-moi sur Arena : ' + link, t = encodeURIComponent(text), u = encodeURIComponent(link), list = [];
+    try { list = JSON.parse(localStorage.getItem(CK) || '[]'); } catch (e) {}
+    var a = function (h, l) { return '<a target="_blank" rel="noopener" href="' + h + '" class="' + btn2 + ' text-center text-xs">' + l + '</a>'; };
+    var rows = list.slice(0, 50).map(function (c) {
+      var d = String(c.tel[0] || '').replace(/\D/g, '');
+      return '<div class="mb-1 flex items-center gap-2 rounded-xl bg-neutral-900 p-2 text-sm"><b class="min-w-0 flex-1 truncate">' + esc(c.name || c.tel[0]) + '</b>' + a('https://wa.me/' + d + '?text=' + t, 'WhatsApp') + a('sms:' + esc(c.tel[0]) + '?body=' + t, 'SMS') + '</div>';
+    }).join('');
+    return '<div class="mb-3 grid grid-cols-3 gap-2">' + a('https://wa.me/?text=' + t, 'WhatsApp') + a('fb-messenger://share?link=' + u, 'Messenger') + a('sms:?body=' + t, 'SMS') + '</div>' + rows;
   }
   function bindContacts() {
     var b = $('ct-link'); if (!b) return;
