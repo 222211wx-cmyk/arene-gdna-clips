@@ -1062,8 +1062,19 @@
     setPage(pageHead('Messages') + msg('Chargement…'));
     api('GET', '/api/messages').then(function (r) {
       var cs = r.conversations;
-      setPage(pageHead('Messages') + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
-      page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
+      var ab = function (k, ic, h) { return '<button data-do="' + k + '" data-h="' + esc(h) + '" aria-label="' + k + '" class="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-400/70 text-amber-400"><i data-lucide="' + ic + '" class="h-4 w-4"></i></button>'; };
+      var rows = cs.map(function (m) { return '<div class="mb-2 rounded-xl bg-neutral-900 p-3"><button data-h="' + esc(m.handle) + '" data-open="1" class="flex w-full items-center gap-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button><div class="mt-2 flex gap-2">' + ab('message', 'message-circle', m.handle) + ab('call', 'phone', m.handle) + ab('video', 'video', m.handle) + ab('audio', 'mic', m.handle) + '</div></div>'; }).join('');
+      setPage(pageHead('Messages') + '<button id="ct-link" class="mb-3 flex w-full items-center gap-2 rounded-xl border border-amber-400/60 p-3 text-sm font-bold text-amber-400"><i data-lucide="contact" class="h-5 w-5"></i>Lier le carnet de contacts</button><div id="ct-list"></div>' + (cs.length ? rows : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      if (window.lucide) lucide.createIcons();
+      page.querySelectorAll('[data-do]').forEach(function (b) { b.onclick = function () { if (b.dataset.do === 'message') nav('/messages/' + encodeURIComponent(b.dataset.h)); else toast('Appels audio et vidéo : bientôt disponibles'); }; });
+      $('ct-link').onclick = function () {
+        if (!('contacts' in navigator) || !navigator.contacts.select) return toast('Votre navigateur ne permet pas de lier les contacts');
+        navigator.contacts.select(['name', 'tel'], { multiple: true }).then(function (cl) {
+          cl.sort(function (x, y) { return String((x.name || [''])[0]).localeCompare(String((y.name || [''])[0])); });
+          $('ct-list').innerHTML = cl.map(function (c) { var t = (c.tel || [])[0]; return '<div class="mb-2 flex items-center justify-between rounded-xl bg-neutral-900 p-3 text-sm"><b>' + esc((c.name || ['Sans nom'])[0]) + '</b>' + (t ? '<a href="tel:' + esc(t) + '" class="rounded-lg border border-amber-400/70 px-3 py-1 text-amber-400">Appeler</a>' : '') + '</div>'; }).join('');
+        }).catch(function () {});
+      };
+      page.querySelectorAll('[data-open]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
     }).catch(fail);
   }
   function threadPage(h) {
