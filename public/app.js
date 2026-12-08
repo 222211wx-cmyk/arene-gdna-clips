@@ -1057,12 +1057,34 @@
     draw();
   }
 
+  /* ---- link phone contacts (Contact Picker API) ---- */
+  var CK = 'linkedContacts';
+  function contactsBtn() {
+    var n = 0; try { n = JSON.parse(localStorage.getItem(CK) || '[]').length; } catch (e) {}
+    return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>';
+  }
+  function bindContacts() {
+    var b = $('ct-link'); if (!b) return;
+    b.onclick = function () {
+      var out = $('ct-msg');
+      if (!(navigator.contacts && navigator.contacts.select)) { out.textContent = 'Les contacts de l’appareil ne sont pas pris en charge par ce navigateur (Chrome Android requis).'; return; }
+      b.disabled = true;
+      navigator.contacts.select(['name', 'tel'], { multiple: true }).then(function (picked) {
+        var list = picked.map(function (c) { return { name: (c.name && c.name[0]) || '', tel: (c.tel || []).slice(0, 5) }; }).filter(function (c) { return c.tel.length; });
+        if (!list.length) return;
+        localStorage.setItem(CK, JSON.stringify(list));
+        return api('POST', '/api/contacts/activate', { contacts: list }).then(function (r) { out.textContent = 'Contacts liés : ' + r.saved; b.textContent = 'ربط جهات اتصال الهاتف · ' + list.length; });
+      }).catch(function (e) { if (!e || e.name !== 'AbortError') out.textContent = (e && e.message) || 'Impossible de lier les contacts'; }).then(function () { b.disabled = false; });
+    };
+  }
+
   /* ---- messages ---- */
   function messagesPage() {
     setPage(pageHead('Messages') + msg('Chargement…'));
     api('GET', '/api/messages').then(function (r) {
       var cs = r.conversations;
-      setPage(pageHead('Messages') + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      setPage(pageHead('Messages') + contactsBtn() + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      bindContacts();
       page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
     }).catch(fail);
   }
