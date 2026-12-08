@@ -1063,19 +1063,19 @@
     var n = 0; try { n = JSON.parse(localStorage.getItem(CK) || '[]').length; } catch (e) {}
     return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>' + inviteBox();
   }
-  /* invite through WhatsApp / Messenger / SMS: plain deep links, no API key, works in any browser */
+  /* searchable list of linked contacts (kept inside the app: no WhatsApp / Messenger / SMS links) */
+  function contactRows(q) {
+    var list = []; try { list = JSON.parse(localStorage.getItem(CK) || '[]'); } catch (e) {}
+    q = (q || '').toLowerCase();
+    var f = list.filter(function (c) { return (c.name || '').toLowerCase().indexOf(q) > -1 || c.tel.join(' ').indexOf(q) > -1; });
+    return f.length ? f.slice(0, 200).map(function (c) { return '<div class="mb-1 rounded-xl bg-neutral-900 p-3 text-sm"><b>' + esc(c.name || '—') + '</b><br><small class="text-neutral-400">' + esc(c.tel[0]) + ' · ✅</small></div>'; }).join('') : '<p class="p-3 text-sm text-neutral-500">لا يوجد كونطاكت مربوط.</p>';
+  }
   function inviteBox() {
-    var link = location.origin + '/', text = 'Rejoins-moi sur Arena : ' + link, t = encodeURIComponent(text), u = encodeURIComponent(link), list = [];
-    try { list = JSON.parse(localStorage.getItem(CK) || '[]'); } catch (e) {}
-    var a = function (h, l) { return '<a target="_blank" rel="noopener" href="' + h + '" class="' + btn2 + ' text-center text-xs">' + l + '</a>'; };
-    var rows = list.slice(0, 50).map(function (c) {
-      var d = String(c.tel[0] || '').replace(/\D/g, '');
-      return '<div class="mb-1 flex items-center gap-2 rounded-xl bg-neutral-900 p-2 text-sm"><b class="min-w-0 flex-1 truncate">' + esc(c.name || c.tel[0]) + '</b>' + a('https://wa.me/' + d + '?text=' + t, 'WhatsApp') + a('sms:' + esc(c.tel[0]) + '?body=' + t, 'SMS') + '</div>';
-    }).join('');
-    return '<div class="mb-3 grid grid-cols-3 gap-2">' + a('https://wa.me/?text=' + t, 'WhatsApp') + a('fb-messenger://share?link=' + u, 'Messenger') + a('sms:?body=' + t, 'SMS') + '</div>' + rows;
+    return '<input id="ct-q" placeholder="🔍 بحث في الكونطاكت" class="mb-2 w-full rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-sm text-white"><div id="ct-list">' + contactRows('') + '</div>';
   }
   function bindContacts() {
     var b = $('ct-link'); if (!b) return;
+    var q = $('ct-q'); if (q) q.oninput = function () { $('ct-list').innerHTML = contactRows(q.value); };
     b.onclick = function () {
       var out = $('ct-msg');
       if (!(navigator.contacts && navigator.contacts.select)) { out.textContent = 'Les contacts de l’appareil ne sont pas pris en charge par ce navigateur (Chrome Android requis).'; return; }
@@ -1084,7 +1084,7 @@
         var list = picked.map(function (c) { return { name: (c.name && c.name[0]) || '', tel: (c.tel || []).slice(0, 5) }; }).filter(function (c) { return c.tel.length; });
         if (!list.length) return;
         localStorage.setItem(CK, JSON.stringify(list));
-        return api('POST', '/api/contacts/activate', { contacts: list }).then(function (r) { out.textContent = 'Contacts liés : ' + r.saved; b.textContent = 'ربط جهات اتصال الهاتف · ' + list.length; });
+        return api('POST', '/api/contacts/activate', { contacts: list }).then(function (r) { out.textContent = 'Contacts liés : ' + r.saved; b.textContent = 'ربط جهات اتصال الهاتف · ' + list.length; $('ct-list').innerHTML = contactRows(q ? q.value : ''); });
       }).catch(function (e) { if (!e || e.name !== 'AbortError') out.textContent = (e && e.message) || 'Impossible de lier les contacts'; }).then(function () { b.disabled = false; });
     };
   }
