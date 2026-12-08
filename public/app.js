@@ -1057,12 +1057,45 @@
     draw();
   }
 
+  /* ---- link phone contacts (Contact Picker API) ---- */
+  var CK = 'linkedContacts';
+  function contactsBtn() {
+    var n = 0; try { n = JSON.parse(localStorage.getItem(CK) || '[]').length; } catch (e) {}
+    return '<button id="ct-link" class="' + btn2 + ' mb-3 w-full">ربط جهات اتصال الهاتف' + (n ? ' · ' + n : '') + '</button><div id="ct-msg" role="status" class="mb-2 text-xs text-neutral-400"></div>' + inviteBox();
+  }
+  /* searchable list of linked contacts (kept inside the app: no WhatsApp / Messenger / SMS links) */
+  function contactRows(q) {
+    var list = []; try { list = JSON.parse(localStorage.getItem(CK) || '[]'); } catch (e) {}
+    q = (q || '').toLowerCase();
+    var f = list.filter(function (c) { return (c.name || '').toLowerCase().indexOf(q) > -1 || c.tel.join(' ').indexOf(q) > -1; });
+    return f.length ? f.slice(0, 200).map(function (c) { return '<div class="mb-1 rounded-xl bg-neutral-900 p-3 text-sm"><b>' + esc(c.name || '—') + '</b><br><small class="text-neutral-400">' + esc(c.tel[0]) + ' · ✅</small></div>'; }).join('') : '<p class="p-3 text-sm text-neutral-500">لا يوجد كونطاكت مربوط.</p>';
+  }
+  function inviteBox() {
+    return '<input id="ct-q" placeholder="🔍 بحث في الكونطاكت" class="mb-2 w-full rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-sm text-white"><div id="ct-list">' + contactRows('') + '</div>';
+  }
+  function bindContacts() {
+    var b = $('ct-link'); if (!b) return;
+    var q = $('ct-q'); if (q) q.oninput = function () { $('ct-list').innerHTML = contactRows(q.value); };
+    b.onclick = function () {
+      var out = $('ct-msg');
+      if (!(navigator.contacts && navigator.contacts.select)) { out.textContent = 'Les contacts de l’appareil ne sont pas pris en charge par ce navigateur (Chrome Android requis).'; return; }
+      b.disabled = true;
+      navigator.contacts.select(['name', 'tel'], { multiple: true }).then(function (picked) {
+        var list = picked.map(function (c) { return { name: (c.name && c.name[0]) || '', tel: (c.tel || []).slice(0, 5) }; }).filter(function (c) { return c.tel.length; });
+        if (!list.length) return;
+        localStorage.setItem(CK, JSON.stringify(list));
+        return api('POST', '/api/contacts/activate', { contacts: list }).then(function (r) { out.textContent = 'Contacts liés : ' + r.saved; b.textContent = 'ربط جهات اتصال الهاتف · ' + list.length; $('ct-list').innerHTML = contactRows(q ? q.value : ''); });
+      }).catch(function (e) { if (!e || e.name !== 'AbortError') out.textContent = (e && e.message) || 'Impossible de lier les contacts'; }).then(function () { b.disabled = false; });
+    };
+  }
+
   /* ---- messages ---- */
   function messagesPage() {
     setPage(pageHead('Messages') + msg('Chargement…'));
     api('GET', '/api/messages').then(function (r) {
       var cs = r.conversations;
-      setPage(pageHead('Messages') + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      setPage(pageHead('Messages') + contactsBtn() + (cs.length ? cs.map(function (m) { return '<button data-h="' + esc(m.handle) + '" class="mb-2 flex w-full items-center gap-3 rounded-xl bg-neutral-900 p-3 text-left"><span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 font-extrabold text-black">' + esc(initials(m.name)) + '</span><span class="min-w-0 flex-1 text-sm"><span class="flex justify-between"><b class="truncate">' + esc(m.name) + '</b><span class="text-xs text-neutral-400">' + ago(m.created_at) + '</span></span><span class="block truncate text-neutral-300">' + (m.mine ? 'Vous : ' : '') + esc(m.body) + '</span></span>' + (m.unread ? '<span class="rounded-full bg-red-500 px-2 text-xs font-bold">' + m.unread + '</span>' : '') + '</button>'; }).join('') : msg('Aucun message. Ouvrez un clip puis utilisez Message pour écrire à un créateur.')));
+      bindContacts();
       page.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { nav('/messages/' + encodeURIComponent(b.dataset.h)); }; });
     }).catch(fail);
   }

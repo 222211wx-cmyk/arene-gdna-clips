@@ -364,6 +364,15 @@ social.get('/messages', needViewer, wrap(async (req, res) => {
   const t = await db.thread(req.viewer.id, w); if (!t) return res.status(404).json({ error: 'créateur introuvable' });
   res.json(t);
 }));
+const normPhone = (v) => { const t = String(v ?? '').trim(), d = t.replace(/\D/g, ''); return d.length < 6 || d.length > 15 ? '' : (t.startsWith('+') ? '+' : '') + d; };
+social.post('/contacts/activate', needUser, wrap(async (req, res) => {
+  const list = req.body?.contacts;
+  if (!Array.isArray(list) || list.length > 500) return res.status(400).json({ error: 'contacts : 500 maximum' });
+  const rows = new Map();
+  for (const c of list) { const name = String(c?.name ?? '').trim().slice(0, 120); for (const t of (Array.isArray(c?.tel) ? c.tel : []).slice(0, 5)) { const p = normPhone(t); if (p) rows.set(p, name); } }
+  res.json({ activated: true, saved: rows.size, total: await db.activateContacts(req.user.id, rows) });
+}));
+social.get('/contacts', needUser, wrap(async (req, res) => res.json(await db.linkedContacts(req.user.id))));
 social.get('/me', wrap(async (req, res) => res.json({ user: await presentUser(req.user), unread: req.user ? await db.unreadCount(req.user.id) : 0 })));
 social.get('/me/saved', needViewer, wrap(async (req, res) => res.json({ clips: await presentAll(req, await db.savedClips(req.viewer.id)) })));
 const MEDIA_EXT = { photo: { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' }, video: { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4', '3gp': 'video/3gpp' }, pdf: { pdf: 'application/pdf' } };
